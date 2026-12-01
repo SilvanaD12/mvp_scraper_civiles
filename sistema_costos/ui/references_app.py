@@ -5,6 +5,7 @@ import logging
 import os
 import queue
 import threading
+import unicodedata
 from pathlib import Path
 from tkinter import messagebox, ttk, filedialog
 
@@ -21,6 +22,44 @@ from .tema import (
 )
 
 PILOT = 'AS-SM-16-2023-OEC/PERPG-GRMOQ-1'
+
+
+def normalizar_filtro(texto):
+    """Compara sin distinguir mayúsculas, tildes ni espacios repetidos."""
+    return " ".join("".join(
+        c for c in unicodedata.normalize("NFD", str(texto or "").casefold())
+        if unicodedata.category(c) != "Mn"
+    ).split())
+
+
+def indices_por_lugar(registros, fuente, lugar):
+    """Filtro textual de la página; no verifica ubicación geográfica."""
+    palabras = normalizar_filtro(lugar).split()
+    campo = "NombreObra" if fuente == "INFOBRAS" else "descripcion"
+    return [i for i, registro in enumerate(registros)
+            if all(palabra in normalizar_filtro(registro.get(campo))
+                   for palabra in palabras)]
+
+
+def resumen_busqueda(data, cantidad_visible, lugar, saved=False):
+    recuperados = len(data["registros"])
+    filtros = f"Obra / descripción: {data['termino']}"
+    if data["fuente"] == "SEACE":
+        filtros += f" · Año: {data['anio']}"
+    filtros += f" · Lugar en la descripción: {lugar or 'sin filtro'}"
+    if data["fuente"] == "INFOBRAS":
+        alcance = f"Página {data['pagina']} · {recuperados} resultados recuperados"
+        etiqueta = "total registrado en esa consulta" if saved else "total informado por el portal"
+        alcance += f" · {data['total']} {etiqueta} para obra / descripción"
+    else:
+        alcance = f"Solo primera página · {recuperados} resultados recuperados"
+        if data.get("paginacion"):
+            alcance += " · " + data["paginacion"]
+    alcance += f" · {cantidad_visible} resultados visibles"
+    nota = ("Lugar se compara solo con la descripción de esta página; "
+            "no verifica ubicación geográfica ni filtra todas las coincidencias del portal.")
+    origen = "GUARDADO" if saved else "Consulta realizada"
+    return f"{origen} · {filtros}\n{alcance}\n{nota}"
 
 
 class BotonAccion(ctk.CTkButton):
@@ -72,25 +111,42 @@ class PortalPanel(ctk.CTkFrame):
         self.app, self.source = app, source
         self.search_data = None
         self.detail_data = None
+        self.visible_indices = []
+        self.applied_place = ''
         self.grid_columnconfigure(0, weight=1)
         for row in (2, 5):
             self.grid_rowconfigure(row, weight=1)
         controls = ctk.CTkFrame(self, fg_color='transparent')
         controls.grid(row=0, column=0, sticky='ew', pady=(0, 6))
-        ctk.CTkLabel(controls, text='Buscar obra' if source == 'INFOBRAS' else 'Buscar procedimiento').pack(side='left', padx=(0, 8))
+
+        controls.grid_columnconfigure(0, weight=3)
+        controls.grid_columnconfigure(1, weight=2)
+        ctk.CTkLabel(controls, text='Obra / descripción', anchor='w').grid(
+            row=0, column=0, sticky='w', padx=(0, 8))
         self.term = ctk.CTkEntry(controls, width=235)
         self.term.insert(0, 'campamento' if source == 'INFOBRAS' else 'CAMPAMENTOS')
-        self.term.pack(side='left', padx=4)
-        app.inputs.append(self.term)
+        self.term.grid(row=1, column=0, sticky='ew', padx=(0, 8))
+        ctk.CTkLabel(controls, text='Lugar en la descripción', anchor='w').grid(
+            row=0, column=1, sticky='w', padx=(0, 8))
+        self.place = ctk.CTkEntry(controls, width=180, placeholder_text='Opcional, por ejemplo: Pataz')
+        self.place.grid(row=1, column=1, sticky='ew', padx=(0, 8))
+        app.inputs.extend([self.term, self.place])
+        self.place.bind('<Return>', lambda _event: self.search())
         if source == 'SEACE':
-            ctk.CTkLabel(controls, text='Año').pack(side='left', padx=(10, 3))
-            self.year = ctk.CTkEntry(controls, width=70)
+            ctk.CTkLabel(controls, text='Año', anchor='w').grid(row=0, column=2, sticky='w')
+            self.year = ctk.CTkEntry(controls, width=75)
             self.year.insert(0, '2023')
-            self.year.pack(side='left', padx=4)
+            self.year.grid(row=1, column=2, padx=(0, 8))
+            self.year.bind('<Return>', lambda _event: self.search())
             app.inputs.append(self.year)
-        self.app.button(controls, 'Buscar', self.search, variante='principal').pack(side='left', padx=8)
-        self.scope = ctk.CTkLabel(self, text='Resultados · Escribe un término y pulsa Buscar', anchor='w', text_color=SECUNDARIO)
+        self.app.button(controls, 'Buscar', self.search, variante='principal').grid(row=1, column=3, padx=4)
+        self.app.button(controls, 'Limpiar', self.clear_search).grid(row=1, column=4, padx=4)
+        self.scope = ctk.CTkLabel(self, text='Escribe una obra o descripción y pulsa Buscar. '
+                                 'Lugar filtra el texto de la página recuperada.',
+                                 anchor='w', justify='left', wraplength=920, text_color=SECUNDARIO)
         self.scope.grid(row=1, column=0, sticky='ew')
+        self.bind('<Configure>', lambda event: self.scope.configure(
+            wraplength=max(300, event.width - 16)) if event.widget is self else None, add='+')
         cols = [('code', 'Código INFOBRAS', 130), ('name', 'Obra', 620), ('cui', 'CUI', 110)] if source == 'INFOBRAS' else [
             ('code', 'Nomenclatura', 270), ('name', 'Descripción del procedimiento', 450), ('entity', 'Entidad', 240), ('date', 'Publicación', 130)]
         frame, self.results = table(self, cols)
@@ -143,7 +199,7 @@ class PortalPanel(ctk.CTkFrame):
         self.exportar.configure(state=estado(self.detail_data))
         self.solo_costos.configure(state=estado(self.detail_data))
         datos = self.search_data or {}
-        registros = datos.get('registros', [])
+        registros = [datos['registros'][i] for i in self.visible_indices] if datos else []
         if self.source == 'INFOBRAS':
             pagina = datos.get('pagina', 1)
             self.anterior.configure(state=estado(pagina > 1))
@@ -152,6 +208,9 @@ class PortalPanel(ctk.CTkFrame):
             self.piloto.configure(state=estado(sum(r.get('nomenclatura') == PILOT for r in registros) == 1))
 
     def search(self):
+        if self.app.busy:
+            return
+        lugar = self.place.get().strip()
         term = self.term.get().strip()
         if not term:
             return self.app.notice('Ingrese un término de búsqueda.')
@@ -164,41 +223,78 @@ class PortalPanel(ctk.CTkFrame):
             except ValueError:
                 return self.app.notice('Ingrese un año válido desde 2000 hasta el año actual.')
             job = lambda: self.app.service.search_seace(term, year)
-        self.app.run_task('Buscando en ' + self.source + '…', job, self.show_search)
+        self.app.run_task('Buscando en ' + self.source + '…', job, lambda data: self.show_search(data, lugar=lugar))
+
+    def clear_search(self):
+        if self.app.busy:
+            return
+        self.term.delete(0, 'end')
+        self.place.delete(0, 'end')
+        if self.source == 'SEACE':
+            self.year.delete(0, 'end')
+        self.search_data = None
+        self.visible_indices = []
+        self.applied_place = ''
+        replace_rows(self.results, [])
+        self.solo_costos.deselect()
+        self.clear_detail()
+        self.scope.configure(text='Sin consulta activa. Escribe una obra o descripción y pulsa Buscar. '
+                             'Lugar filtra el texto de la página recuperada.')
+        self.app.status.configure(text='Filtros y resultados limpiados. El historial guardado se conserva.',
+                                  text_color=SECUNDARIO)
+        self.actualizar_acciones()
+        self.term.focus_set()
 
     def clear_detail(self):
         self.detail_data = None
         self.filtrar_documentos()
         set_text(self.info, 'Consulte una ficha para ver el detalle.')
 
-    def show_search(self, data, saved=False):
+
+    def show_search(self, data, saved=False, lugar=''):
         saved = saved or data.get('desde_historial', False)
         self.search_data = data
+        self.applied_place = lugar
+        self.visible_indices = indices_por_lugar(data['registros'], self.source, lugar)
+        # Los controles muestran la consulta ejecutada, no un borrador posterior.
+        for widget, value in [(self.term, data['termino']), (self.place, lugar)]:
+            widget.delete(0, 'end')
+            widget.insert(0, value)
+        if self.source == 'SEACE':
+            self.year.delete(0, 'end')
+            self.year.insert(0, str(data['anio']))
         self.clear_detail()
-        rows = data['registros']
-        if self.source == 'INFOBRAS':
-            values = [(r.get('Codigo'), r.get('NombreObra'), r.get('CUI')) for r in rows]
-            tipo_total = 'coincidencias registradas' if saved else 'coincidencias en el portal'
-            scope = f"{data['termino']} · Página {data['pagina']} · {len(rows)} resultados mostrados · {data['total']} {tipo_total}"
-        else:
-            values = [(r['nomenclatura'], r['descripcion'], r['entidad'], r['publicado_en']) for r in rows]
-            scope = f"{data['termino']} / {data['anio']} · {len(rows)} resultados mostrados · Solo primera página · {data.get('paginacion') or ''}"
-        replace_rows(self.results, values)
+        # El iid conserva el índice original, incluso cuando se ocultan filas.
+        self.results.delete(*self.results.get_children())
+        for index in self.visible_indices:
+            r = data['registros'][index]
+            values = ((r.get('Codigo'), r.get('NombreObra'), r.get('CUI'))
+                      if self.source == 'INFOBRAS' else
+                      (r['nomenclatura'], r['descripcion'], r['entidad'], r['publicado_en']))
+            self.results.insert('', 'end', iid=str(index), values=values)
         self.actualizar_acciones()
-        self.scope.configure(text=('GUARDADO · ' if saved else 'Consulta realizada · ') + scope)
-        if not rows:
-            set_text(self.info, 'No se encontraron resultados en esta consulta. Cambie el término o el año.')
+        self.scope.configure(text=resumen_busqueda(data, len(self.visible_indices), lugar, saved))
+        if not self.visible_indices:
+            set_text(self.info, 'No hay coincidencias en la página consultada con estos filtros. '
+                     'Cambie el lugar o el término; INFOBRAS permite consultar otras páginas. '
+                     'Esto no confirma que no existan coincidencias en el portal.')
         aviso = f"{data['aviso']} " if data.get('desde_historial') else ''
-        self.app.status.configure(text_color=DISPONIBLE, text=f"{aviso}{len(rows)} resultados. Consulta {'recuperada' if saved else 'guardada'} · {data['extraido_en']}")
+        self.app.status.configure(text_color=DISPONIBLE, text=f"{aviso}{len(self.visible_indices)} visibles de "
+                                  f"{len(data['registros'])} recuperados. Consulta "
+                                  f"{'recuperada' if saved else 'guardada'} · {data['extraido_en']}")
 
     def page(self, delta):
         if not self.search_data:
             return self.app.notice('Realice primero una búsqueda.')
+        if self.app.busy:
+            return
         data = self.search_data
+        lugar = self.applied_place
         page = data['pagina'] + delta
         if page < 1 or (page - 1) * 20 >= data['total']:
             return self.app.notice('No hay otra página en esa dirección.')
-        self.app.run_task('Consultando página…', lambda: self.app.service.search_infobras(data['termino'], page), self.show_search)
+        self.app.run_task('Consultando página…', lambda: self.app.service.search_infobras(data['termino'], page),
+                          lambda result: self.show_search(result, lugar=lugar))
 
     def open_code(self):
         code = self.code.get().strip()
@@ -221,12 +317,13 @@ class PortalPanel(ctk.CTkFrame):
 
     def select_pilot(self):
         if self.search_data:
-            matches = [i for i, r in enumerate(self.search_data['registros']) if r.get('nomenclatura') == PILOT]
+            matches = [i for i in self.visible_indices
+                       if self.search_data['registros'][i].get('nomenclatura') == PILOT]
             if len(matches) == 1:
                 self.results.selection_set(str(matches[0]))
                 self.results.see(str(matches[0]))
                 return self.open_selected()
-        self.app.notice('Busque CAMPAMENTOS, año 2023. El caso piloto debe aparecer una sola vez en la primera página.')
+        self.app.notice('Busque CAMPAMENTOS, año 2023. El caso piloto debe aparecer una sola vez entre los resultados visibles; revise también el filtro de lugar.')
 
     def show_detail(self, data, saved=False):
         self.detail_data = data
@@ -242,7 +339,8 @@ class PortalPanel(ctk.CTkFrame):
         set_text(self.info, text)
         docs = data['documentos']
         self.filtrar_documentos()
-        self.scope.configure(text=f"{'GUARDADO · ' if saved else ''}Ficha: {data['asunto']} · {data['extraido_en']}")
+        if self.search_data is None:
+            self.scope.configure(text=f"{'GUARDADO · ' if saved else ''}Ficha: {data['asunto']} · {data['extraido_en']}")
         self.app.status.configure(text=f"Ficha {'recuperada' if saved else 'guardada'} · {len(docs)} documentos listados." + (' ' + data.get('aviso', '') if data.get('aviso') else ''))
 
     def filtrar_documentos(self):
