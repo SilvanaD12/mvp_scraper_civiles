@@ -33,9 +33,15 @@ class EstimacionPartidas(ttk.Frame):
             PartidasSeleccionadasRepository(ruta),
         )
 
+        cabecera = ttk.Frame(self)
+        cabecera.pack(fill="x", pady=(0, 4))
+        self.boton_volver = ttk.Button(
+            cabecera, text="Volver a partidas", command=self.volver_partidas,
+        )
+        self.boton_volver.pack(side="right")
         ttk.Label(
-            self,
-            text="Partidas de la estimación",
+            cabecera,
+            text="Paso 3 · Partidas de la estimación",
             style="Section.TLabel",
         ).pack(anchor="w", pady=(0, 4))
 
@@ -121,6 +127,15 @@ class EstimacionPartidas(ttk.Frame):
             row=1, column=0, columnspan=2, sticky="ew",
         )
         self.actualizar_detalle()
+
+    def volver_partidas(self):
+        if self.app.busy:
+            return
+        seleccion = self.tabla.selection()
+        fila = self.partidas.get(seleccion[0]) if seleccion else None
+        if fila is not None:
+            fila = {**fila, "id": seleccion[0]}
+        self.app.processing.volver_a_partida(fila)
 
     def agregar(self, fila):
         try:
