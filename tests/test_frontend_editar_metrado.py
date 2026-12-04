@@ -69,6 +69,7 @@ class EditarMetradoTest(unittest.TestCase):
         p.partidas = {"p1": calcular_partida(original, "10")}
         p.tabla = Tabla()
         p.boton_editar, p.boton_quitar, p.total = Mock(), Mock(), Mock()
+        p.boton_exportar = Mock()
         p.actualizar_detalle = Mock()
         p.actualizar()
         p.tabla.selection_set("p1")
