@@ -49,6 +49,9 @@ class Campo:
     def configure(self, **kwargs):
         self.config.update(kwargs)
 
+    def set(self, value):
+        self.valor = value
+
     def deselect(self):
         self.valor = 0
 
@@ -91,7 +94,7 @@ def panel(fuente="INFOBRAS"):
     p.search_data = p.detail_data = None
     p.visible_indices = []
     p.applied_place = ""
-    for nombre in ("term", "place", "year", "info", "scope", "solo_costos",
+    for nombre in ("term", "place", "year", "info", "scope", "filtro_documentos",
                    "consultar", "descargar", "exportar", "anterior", "siguiente",
                    "piloto", "documentos_estado"):
         setattr(p, nombre, Campo())

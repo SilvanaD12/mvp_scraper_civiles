@@ -13,7 +13,6 @@ import customtkinter as ctk
 
 from ..services.references_service import ReferencesService
 from ..services.gestion_descargas import GestionDescargas
-from ..services.procesador_pdf import detectar_terminos
 
 from .tema import (
     ACCION, ACCION_HOVER, ACENTO, BORDE, FONDO, FUENTE, PANEL,
@@ -60,6 +59,149 @@ def resumen_busqueda(data, cantidad_visible, lugar, saved=False):
             "no verifica ubicación geográfica ni filtra todas las coincidencias del portal.")
     origen = "GUARDADO" if saved else "Consulta realizada"
     return f"{origen} · {filtros}\n{alcance}\n{nota}"
+
+
+FILTROS_DOCUMENTOS = {
+    "Todos": None,
+    "Posibles precios / APU": "unitarios",
+    "Posibles montos generales": "generales",
+    "Referencias amplias": "amplios",
+    "Revisar contenido": "revisar",
+}
+
+
+def orientar_documento(documento):
+    """Orientación del título; no prueba presencia ni ausencia de costos."""
+    import re
+    titulo = documento.get("documento") or documento.get("nombre") or ""
+    texto = " " + " ".join(re.findall(r"[a-z0-9]+", normalizar_filtro(titulo))) + " "
+    def senales(terminos):
+        return [termino for termino in terminos if " " + termino + " " in texto]
+    unitarios = senales((
+        "apu", "analisis de precios unitarios", "analisis de costos unitarios",
+        "precios unitarios", "precio unitario", "costos unitarios",
+        "presupuesto", "presupuestos",
+    ))
+    generales = senales((
+        "contrato", "contratos", "monto contractual", "valor referencial",
+        "valor estimado", "monto de inversion", "costo total", "monto total",
+    ))
+    amplios = senales((
+        "expediente tecnico", "expedientes tecnicos", "bases integradas",
+        "bases administrativas", "resumen ejecutivo", "terminos de referencia",
+        "especificaciones tecnicas", "memoria descriptiva", "metrado", "metrados",
+    ))
+    if unitarios and generales:
+        return {"grupo": "revisar", "etiqueta": "Señales mixtas: revisar",
+                "motivo": "El título combina señales de precios o presupuesto y montos generales. "
+                          "Revisa el contenido para distinguirlos."}
+    if unitarios:
+        return {"grupo": "unitarios", "etiqueta": "Posibles precios / APU",
+                "motivo": "Señales del título: " + ", ".join(unitarios) + ". "
+                          "Un presupuesto puede incluir totales; comprueba columnas, precio y unidad."}
+    if generales:
+        return {"grupo": "generales", "etiqueta": "Posibles montos generales",
+                "motivo": "Señales del título: " + ", ".join(generales) + ". "
+                          "No utilices un monto general como precio unitario de una partida."}
+    if amplios:
+        return {"grupo": "amplios", "etiqueta": "Referencia amplia: revisar",
+                "motivo": "Señales del título: " + ", ".join(amplios) + ". "
+                          "Puede reunir anexos de distintos tipos; no confirma precios unitarios."}
+    return {"grupo": "revisar", "etiqueta": "Sin señales: revisar",
+            "motivo": "El título no permite orientar el tipo de costo. "
+                      "Esto no significa que el documento carezca de costos."}
+
+
+def documentos_orientados(documentos, filtro="Todos"):
+    """Mantiene todos los originales; filtra solo la vista de la ficha actual."""
+    grupo = FILTROS_DOCUMENTOS.get(filtro)
+    prioridad = {"unitarios": 0, "generales": 1, "amplios": 2, "revisar": 3}
+    orientados = [(doc, orientar_documento(doc)) for doc in documentos]
+    return sorted((item for item in orientados if grupo is None or item[1]["grupo"] == grupo),
+                  key=lambda item: prioridad[item[1]["grupo"]])
+
+
+AYUDAS_DOCUMENTOS = {
+    "Expediente técnico": {
+        "terminos": ("expediente tecnico", "expedientes tecnicos"),
+        "texto": (
+            "Puede reunir memoria, planos, especificaciones, presupuesto, APU y metrados. "
+            "Los anexos pueden estar separados o dentro de un ZIP/RAR.\n\n"
+            "Busca títulos como expediente técnico y revisa también los documentos anexos. "
+            "En Ver, Referencias amplias ayuda a revisar este tipo de referencia.\n\n"
+            "El título no confirma que se hayan incluido todos los anexos ni que existan precios unitarios."
+        ),
+    },
+    "Presupuesto": {
+        "terminos": ("presupuesto", "presupuestos"),
+        "texto": (
+            "Busca la tabla de partidas y comprueba qué columnas corresponden a unidad, "
+            "metrado, precio unitario y parcial.\n\n"
+            "En Ver, Posibles precios / APU reúne títulos con señales de presupuesto o precios. "
+            "El documento también puede contener totales generales.\n\n"
+            "No uses el presupuesto total como precio de una partida. Coteja la fila y su unidad en el PDF."
+        ),
+    },
+    "APU": {
+        "terminos": ("apu", "analisis de precios unitarios", "analisis de costos unitarios",
+                     "precios unitarios", "costos unitarios"),
+        "texto": (
+            "APU significa análisis de precios unitarios. Busca también títulos como "
+            "análisis de costos unitarios o precios unitarios.\n\n"
+            "En Ver, Posibles precios / APU orienta esta revisión. Dentro del PDF distingue "
+            "el valor de la partida y su unidad de los componentes de materiales, mano de obra y equipos.\n\n"
+            "Un componente o subtotal no equivale automáticamente al precio unitario de la partida."
+        ),
+    },
+    "Metrados": {
+        "terminos": ("metrado", "metrados"),
+        "texto": (
+            "Los metrados describen cantidades y unidades de las partidas. Busca metrado, "
+            "metrados o planilla de metrados en los títulos y revisa sus tablas.\n\n"
+            "En Ver, Referencias amplias permite revisar títulos con estas señales. "
+            "Un metrado no demuestra un precio unitario.\n\n"
+            "El metrado de la obra de referencia no es necesariamente el de tu proyecto; "
+            "para estimar debes ingresar la cantidad que corresponda a tu proyecto."
+        ),
+    },
+}
+
+
+def titulos_relacionados(tipo, documentos):
+    """Localiza palabras completas en títulos, sin alterar filtros ni descargar."""
+    import re
+    terminos = AYUDAS_DOCUMENTOS.get(tipo, {}).get("terminos", ())
+    coincidencias = []
+    for documento in documentos:
+        titulo = documento.get("documento") or documento.get("nombre") or ""
+        texto = " " + " ".join(re.findall(r"[a-z0-9]+", normalizar_filtro(titulo))) + " "
+        if any(" " + termino + " " in texto for termino in terminos):
+            coincidencias.append(titulo)
+    return coincidencias
+
+
+def texto_ayuda_documentos(tipo, documentos=None):
+    ayuda = AYUDAS_DOCUMENTOS.get(tipo)
+    if ayuda is None:
+        return "Elige Expediente técnico, Presupuesto, APU o Metrados."
+    texto = tipo + "\n\n" + ayuda["texto"]
+    if documentos is None:
+        texto += "\n\nAbre una ficha para localizar títulos relacionados en su lista de documentos."
+    else:
+        encontrados = titulos_relacionados(tipo, documentos)
+        texto += (f"\n\nEn esta ficha: {len(encontrados)} títulos relacionados "
+                  f"de {len(documentos)} documentos listados.")
+        for titulo in encontrados[:5]:
+            texto += "\n• " + (titulo if len(titulo) <= 110 else titulo[:107] + "...")
+        if len(encontrados) > 5:
+            texto += f"\nHay {len(encontrados) - 5} títulos relacionados más en la lista."
+        if encontrados:
+            texto += "\nElige Ver: Todos para acceder a la lista completa y seleccionar el documento."
+        else:
+            texto += "\nNo hay títulos relacionados; el contenido puede usar otros nombres. Revisa Ver: Todos."
+    texto += ("\n\nEsta ayuda usa solo los títulos de la ficha abierta, incluidos los ocultos "
+              "por el filtro. No busca en otras obras ni confirma el contenido del PDF.")
+    return texto
 
 
 class BotonAccion(ctk.CTkButton):
@@ -174,7 +316,7 @@ class PortalPanel(ctk.CTkFrame):
         self.info.grid(row=4, column=0, sticky='nsew', pady=(2, 5))
         set_text(self.info, 'Seleccione un resultado para ver su ficha y documentos.' +
                  ('\nCaso de referencia: campamentos de Lomas de Ilo, código 507544.' if source == 'INFOBRAS' else '\nCaso de referencia: ' + PILOT + '. Busque CAMPAMENTOS en 2023.'))
-        frame, self.documents = table(self, [('number', 'N.º', 50), ('name', 'Documento', 420), ('cost', 'Señales en el título', 210), ('stage', 'Etapa / formato', 170), ('date', 'Publicación', 130)], height=4)
+        frame, self.documents = table(self, [('number', 'N.º', 50), ('name', 'Documento', 420), ('cost', 'Orientación por título', 235), ('stage', 'Etapa / formato', 170), ('date', 'Publicación', 130)], height=4)
         frame.grid(row=5, column=0, sticky='nsew', pady=4)
         bottom = ctk.CTkFrame(self, fg_color='transparent')
         bottom.grid(row=6, column=0, sticky='ew', pady=4)
@@ -185,9 +327,15 @@ class PortalPanel(ctk.CTkFrame):
         self.continuar.pack(side='left', padx=4)
         self.exportar = app.button(bottom, 'Exportar ficha JSON', self.export)
         self.exportar.pack(side='left', padx=4)
-        self.solo_costos = ctk.CTkCheckBox(bottom, text='Solo títulos de costos', command=self.filtrar_documentos)
-        self.solo_costos.pack(side='left', padx=12)
-        app.inputs.append(self.solo_costos)
+        ctk.CTkLabel(bottom, text='Ver:').pack(side='left', padx=(8, 3))
+        self.filtro_documentos = ctk.CTkOptionMenu(
+            bottom, values=list(FILTROS_DOCUMENTOS), width=210,
+            fg_color=SUPERFICIE, button_color=BORDE, text_color=TEXTO,
+            command=lambda _: self.filtrar_documentos(),
+        )
+        self.filtro_documentos.set('Todos')
+        self.filtro_documentos.pack(side='left', padx=4)
+        app.inputs.append(self.filtro_documentos)
         self.documentos_estado = ctk.CTkLabel(bottom, text='Abre una ficha para ver sus documentos',
                                               text_color=SECUNDARIO)
         self.documentos_estado.pack(side='right', padx=8)
@@ -195,6 +343,21 @@ class PortalPanel(ctk.CTkFrame):
         self.recorrido = ctk.CTkLabel(controls, text='', anchor='w', justify='left',
                                      wraplength=900, text_color=SECUNDARIO)
         self.recorrido.grid(row=2, column=0, columnspan=5, sticky='ew', pady=(6, 0))
+        ayudas = ctk.CTkFrame(controls, fg_color='transparent')
+        ayudas.grid(row=3, column=0, columnspan=5, sticky='ew', pady=(4, 0))
+        ctk.CTkLabel(ayudas, text='Guía de documentos:').pack(side='left', padx=(0, 6))
+        for tipo in AYUDAS_DOCUMENTOS:
+            boton_ayuda = app.button(ayudas, tipo, lambda tipo=tipo: self.mostrar_ayuda_documentos(tipo))
+            boton_ayuda.configure(width=155 if tipo == 'Expediente técnico' else 110)
+            boton_ayuda.pack(side='left', padx=3)
+
+
+
+    def mostrar_ayuda_documentos(self, tipo):
+        if self.app.busy:
+            return
+        documentos = self.detail_data.get('documentos', []) if self.detail_data is not None else None
+        self.app.notice(texto_ayuda_documentos(tipo, documentos))
 
     def actualizar_acciones(self, _event=None):
         def estado(disponible):
@@ -203,7 +366,7 @@ class PortalPanel(ctk.CTkFrame):
         self.consultar.configure(state=estado(self.results.selection()))
         self.descargar.configure(state=estado(self.documents.selection() and self.detail_data))
         self.exportar.configure(state=estado(self.detail_data))
-        self.solo_costos.configure(state=estado(self.detail_data))
+        self.filtro_documentos.configure(state=estado(self.detail_data))
         datos = self.search_data or {}
         registros = [datos['registros'][i] for i in self.visible_indices] if datos else []
         if self.source == 'INFOBRAS':
@@ -234,9 +397,13 @@ class PortalPanel(ctk.CTkFrame):
             texto = f'Paso 1 · {self.source} · Referencia: {referencia[:160]}'
             if documento:
                 nombre = documento.get('documento') or documento.get('nombre') or 'Sin nombre'
-                texto += f'\nDocumento seleccionado: {nombre[:120]}. Siguiente: Descargar y procesar.'
+                orientacion = orientar_documento(documento)
+                texto += f'\nDocumento seleccionado: {nombre[:120]}. {orientacion["etiqueta"]}.'
+                texto += '\nSolo título; contenido no verificado. ' + orientacion['motivo']
+                texto += '\nSiguiente: descarga y revisa el PDF antes de usar un precio.'
             else:
-                texto += '\nSiguiente: selecciona un documento y pulsa Descargar y procesar.'
+                texto += '\nOrientación solo por título; contenido no verificado. '
+                texto += 'Selecciona un documento para ver el motivo y continuar.'
         self.recorrido.configure(text=texto)
 
     def search(self):
@@ -268,7 +435,7 @@ class PortalPanel(ctk.CTkFrame):
         self.visible_indices = []
         self.applied_place = ''
         replace_rows(self.results, [])
-        self.solo_costos.deselect()
+        self.filtro_documentos.set('Todos')
         self.clear_detail()
         self.scope.configure(text='Sin consulta activa. Escribe una obra o descripción y pulsa Buscar. '
                              'Lugar filtra el texto de la página recuperada.')
@@ -358,6 +525,18 @@ class PortalPanel(ctk.CTkFrame):
         self.app.notice('Busque CAMPAMENTOS, año 2023. El caso piloto debe aparecer una sola vez entre los resultados visibles; revise también el filtro de lugar.')
 
     def show_detail(self, data, saved=False):
+        if saved:
+            # La ficha del historial no pertenece a la búsqueda que estaba visible.
+            self.search_data = None
+            self.visible_indices = []
+            self.applied_place = ''
+            replace_rows(self.results, [])
+            for widget, value in [(self.term, data.get('termino', '')), (self.place, '')]:
+                widget.delete(0, 'end')
+                widget.insert(0, value)
+            if self.source == 'SEACE':
+                self.year.delete(0, 'end')
+                self.year.insert(0, str(data.get('anio', '')))
         self.detail_data = data
         if self.source == 'INFOBRAS':
             r = data['obra']
@@ -376,14 +555,35 @@ class PortalPanel(ctk.CTkFrame):
         self.app.status.configure(text=f"Ficha {'recuperada' if saved else 'guardada'} · {len(docs)} documentos listados." + (' ' + data.get('aviso', '') if data.get('aviso') else ''))
 
     def filtrar_documentos(self):
+        seleccion = self.documents.selection()
+        anterior = None
+        misma_ficha = getattr(self, '_detalle_documentos', None) is self.detail_data
+        if misma_ficha and seleccion:
+            indice = int(seleccion[0])
+            if indice < len(getattr(self, 'visible_docs', [])):
+                anterior = self.visible_docs[indice]
         docs = self.detail_data['documentos'] if self.detail_data else []
-        self.visible_docs = sorted(docs, key=lambda d: not bool(detectar_terminos(d.get('documento', d.get('nombre', '')))))
-        if self.solo_costos.get():
-            self.visible_docs = [d for d in self.visible_docs if detectar_terminos(d.get('documento', d.get('nombre', '')))]
-        replace_rows(self.documents, [(d.get('numero', i+1), d.get('documento', d.get('nombre')),
-            ', '.join(detectar_terminos(d.get('documento', d.get('nombre', '')))) or 'Sin señal: revisar contenido',
-            d.get('etapa', d.get('extension', '')), d.get('publicado_en', '')) for i, d in enumerate(self.visible_docs)])
-        mensaje = f'{len(self.visible_docs)} de {len(docs)} documentos' if self.detail_data else 'Abre una ficha para ver sus documentos'
+        orientados = documentos_orientados(docs, self.filtro_documentos.get())
+        self.visible_docs = [doc for doc, _ in orientados]
+        self._detalle_documentos = self.detail_data
+        replace_rows(self.documents, [
+            (doc.get('numero', i + 1), doc.get('documento') or doc.get('nombre') or 'Sin nombre',
+             orientacion['etiqueta'], doc.get('etapa', doc.get('extension', '')),
+             doc.get('publicado_en', ''))
+            for i, (doc, orientacion) in enumerate(orientados)
+        ])
+        if anterior is not None:
+            for indice, doc in enumerate(self.visible_docs):
+                if doc is anterior:
+                    self.documents.selection_set(str(indice))
+                    self.documents.see(str(indice))
+                    break
+        if self.detail_data:
+            mensaje = f'{len(self.visible_docs)} de {len(docs)} documentos'
+            if not self.visible_docs:
+                mensaje += ' · Sin coincidencias; elige Todos'
+        else:
+            mensaje = 'Abre una ficha para ver sus documentos'
         self.documentos_estado.configure(text=mensaje)
         self.actualizar_acciones()
 

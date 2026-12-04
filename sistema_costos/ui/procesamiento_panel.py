@@ -135,10 +135,11 @@ class ProcesamientoPanel(ctk.CTkFrame):
         self.ambito.pack(side="left", padx=4)
         self.ambito.set("Todos los documentos")
 
+        ctk.CTkLabel(filtros, text="Descripción:", anchor="w").pack(side="left", padx=4)
         self.busqueda = ctk.CTkEntry(
             filtros,
-            width=240,
-            placeholder_text="Buscar descripción, obra o fuente",
+            width=180,
+            placeholder_text="Ejemplo: tubería",
         )
         self.busqueda.pack(
             side="left", padx=4, fill="x", expand=True
@@ -206,11 +207,31 @@ class ProcesamientoPanel(ctk.CTkFrame):
             row=1, column=2, sticky="ew", padx=4,
         )
 
+
+        tecnicos = ctk.CTkFrame(bloque_filtros, fg_color="transparent")
+        tecnicos.pack(fill="x", pady=3)
+        tecnicos.grid_columnconfigure(1, weight=1)
+        tecnicos.grid_columnconfigure(3, weight=1)
+        ctk.CTkLabel(tecnicos, text="Diámetro:", anchor="w").grid(row=0, column=0, padx=4)
+        self.filtro_diametro = ctk.CTkEntry(tecnicos, width=140, placeholder_text='Ej.: 2" o 50 mm')
+        self.filtro_diametro.grid(row=0, column=1, sticky="ew", padx=4)
+        ctk.CTkLabel(tecnicos, text="Material:", anchor="w").grid(row=0, column=2, padx=4)
+        self.filtro_material = ctk.CTkEntry(tecnicos, width=140, placeholder_text="Ej.: PVC")
+        self.filtro_material.grid(row=0, column=3, sticky="ew", padx=4)
+        ctk.CTkLabel(tecnicos, text="Unidad:", anchor="w").grid(row=0, column=4, padx=4)
+        self.filtro_unidad = ctk.CTkEntry(tecnicos, width=85, placeholder_text="Ej.: M")
+        self.filtro_unidad.grid(row=0, column=5, padx=4)
+        ctk.CTkLabel(tecnicos, text="Solo texto; sin equivalencias.", text_color=SECUNDARIO).grid(
+            row=0, column=6, padx=4)
+
         for entrada in (
             self.busqueda,
             self.filtro_obra,
             self.filtro_anio,
             self.filtro_lugar,
+            self.filtro_diametro,
+            self.filtro_material,
+            self.filtro_unidad,
         ):
             entrada.bind(
                 "<Return>",
@@ -224,6 +245,9 @@ class ProcesamientoPanel(ctk.CTkFrame):
             self.filtro_obra,
             self.filtro_anio,
             self.filtro_lugar,
+            self.filtro_diametro,
+            self.filtro_material,
+            self.filtro_unidad,
         ])
 
         frame, self.resultados = table(
@@ -529,6 +553,9 @@ class ProcesamientoPanel(ctk.CTkFrame):
             self.filtro_obra,
             self.filtro_anio,
             self.filtro_lugar,
+            self.filtro_diametro,
+            self.filtro_material,
+            self.filtro_unidad,
         ):
             entrada.delete(0, "end")
 
@@ -613,11 +640,15 @@ class ProcesamientoPanel(ctk.CTkFrame):
             'obra': self.filtro_obra.get().strip(),
             'anio': self.filtro_anio.get().strip(),
             'lugar': self.filtro_lugar.get().strip(),
+            'diametro': self.filtro_diametro.get().strip(),
+            'material': self.filtro_material.get().strip(),
+            'unidad': self.filtro_unidad.get().strip(),
         }
         try:
             filas = self.consulta.actualizar(
                 guardadas=self.vista.get() == "Datos guardados",
                 documento_id=doc,
+                solo_descripcion=True,
                 **filtros,
             )
         except ValueError as error:
@@ -652,6 +683,12 @@ class ProcesamientoPanel(ctk.CTkFrame):
             )
 
         self.contar()
+        etiquetas = {'termino': 'Descripción', 'obra': 'Obra', 'anio': 'Año', 'lugar': 'Lugar',
+                     'diametro': 'Diámetro', 'material': 'Material', 'unidad': 'Unidad'}
+        activos = [f"{etiquetas[nombre]}: {valor}" for nombre, valor in filtros.items() if valor]
+        alcance = self.ambito.get() + " · " + self.vista.get()
+        self.contador.configure(text=f"Resultados: {len(filas)} · {alcance}"
+                               + (" · " + " · ".join(activos) if activos else " · Sin filtros"))
         if not filas:
             if doc and not self.actual["candidatos"]:
                 texto = "No se encontraron datos en este documento."

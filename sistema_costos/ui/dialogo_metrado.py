@@ -8,13 +8,13 @@ from .tema import PANEL, SECUNDARIO, SUPERFICIE, TEXTO
 
 
 class DialogoMetrado(ctk.CTkToplevel):
-    def __init__(self, app, fila, precio, metrado_inicial=""):
+    def __init__(self, app, fila, precio, metrado_inicial="", *, editar=False):
         super().__init__(app)
 
         self.fila = fila
         self.partida = None
 
-        self.title("Ingresar metrado")
+        self.title("Editar metrado" if editar else "Ingresar metrado")
         self.geometry("620x520")
         self.minsize(520, 480)
         self.configure(fg_color=PANEL)
@@ -24,7 +24,7 @@ class DialogoMetrado(ctk.CTkToplevel):
 
         ctk.CTkLabel(
             self,
-            text="Revisar partida e ingresar metrado",
+            text="Editar metrado de la partida" if editar else "Revisar partida e ingresar metrado",
             font=ctk.CTkFont(size=20, weight="bold"),
             text_color=TEXTO,
             anchor="w",
@@ -88,7 +88,7 @@ class DialogoMetrado(ctk.CTkToplevel):
 
         ctk.CTkLabel(
             self,
-            text="Comprueba el precio y la unidad en el PDF antes de agregar.",
+            text="Comprueba el precio y la unidad en el PDF antes de confirmar.",
             text_color=SECUNDARIO,
             anchor="w",
             justify="left",
@@ -113,7 +113,7 @@ class DialogoMetrado(ctk.CTkToplevel):
 
         app.button(
             acciones,
-            "Agregar al cálculo",
+            "Guardar cambios" if editar else "Agregar al cálculo",
             self.confirmar,
             variante="principal",
             registrar=False,
