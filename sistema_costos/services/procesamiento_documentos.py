@@ -161,8 +161,9 @@ class ProcesamientoDocumentos:
                 db.execute('INSERT OR REPLACE INTO cache_extraccion_pdf VALUES(?,?,?,?)',
                            (digest, version, resumen['extraido_en'], json.dumps(asdict(resultado), ensure_ascii=False)))
             resumen['tiempo_segundos'] = round(perf_counter() - inicio, 4)
+            resumen['procesado_en'] = datetime.now(timezone.utc).isoformat()
             db.execute('INSERT OR REPLACE INTO procesamiento_pdf VALUES(?,?,?,?)',
-                       (documento_id, resultado.estado, datetime.now(timezone.utc).isoformat(),
+                       (documento_id, resultado.estado, resumen['procesado_en'],
                         json.dumps(resumen, ensure_ascii=False)))
         if progreso:
             progreso({'etapa': 'guardado', 'documento_id': documento_id, 'candidatos': resumen['candidatos']})
@@ -221,8 +222,10 @@ class ProcesamientoDocumentos:
 
     def listar(self):
         with DatabaseConnection(self.settings.database_path) as db:
-            return [json.loads(r['resultado_json']) for r in db.fetch_all(
-                'SELECT resultado_json FROM procesamiento_pdf ORDER BY procesado_en DESC')]
+            # Los resúmenes anteriores no incluían la fecha, aunque SQLite sí.
+            return [{**json.loads(r['resultado_json']), 'procesado_en': r['procesado_en']}
+                    for r in db.fetch_all(
+                        'SELECT resultado_json,procesado_en FROM procesamiento_pdf ORDER BY procesado_en DESC')]
 
     def paginas(self, documento_id):
         with DatabaseConnection(self.settings.database_path) as db:

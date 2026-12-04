@@ -3,6 +3,17 @@
   "rama": "feature/backend-extraccion-documental",
   "base_silvana": {"rama": "feature/frontend-recorrido-documentos", "commit": "31fc999", "fecha": "2026-12-01"},
   "extractor": "2026-12-03.2",
+  "compatibilidad_pr_15_16": {
+    "fecha": "2026-12-04",
+    "pr_15": "1ccf6c0206524de9976129266a0f6b86ff40998a",
+    "pr_16": "4935bf674834957dc084b7871313537f75f65000",
+    "base_revision": "feature/frontend-detalle-contexto-partida",
+    "casos": 210,
+    "resultado": "OK",
+    "conservado": ["Biblioteca y desplazamiento vertical", "Detalle compartido con contexto y evidencia", "Apertura del PDF por documento o partida"],
+    "ajuste_backend": "Entrega de procesado_en para la biblioteca, incluso desde resúmenes antiguos.",
+    "limite": "Compatibilidad revisada en código y pruebas locales; no se realizó una revisión visual de la aplicación en esta entrega."
+  },
   "verificacion_integracion": {
     "fecha": "2026-12-04",
     "base_integrada": "origin/main 5e12c0a",

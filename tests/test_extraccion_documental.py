@@ -132,6 +132,21 @@ class CacheDocumentalTests(unittest.TestCase):
         self.assertEqual(por_documento[b['documento_id']]['lugar'], 'Piura')
         self.assertEqual(b['contexto_origen']['lugar'], 'metadatos_fuente')
 
+    def test_biblioteca_recibe_fecha_incluso_en_resumen_legacy(self):
+        import json
+        from sistema_costos.ui.procesamiento_panel import valores_documento
+        with patch('sistema_costos.services.procesamiento_documentos.procesar_pdf', side_effect=self.extraer):
+            resumen = self.servicio.procesar(self.pdf)
+        self.assertTrue(resumen['procesado_en'])
+        legado = {k:v for k,v in resumen.items() if k != 'procesado_en'}
+        with DatabaseConnection(self.settings.database_path) as db:
+            db.execute('UPDATE procesamiento_pdf SET resultado_json=? WHERE documento_id=?',
+                       (json.dumps(legado), resumen['documento_id']))
+        reiniciado = ProcesamientoDocumentos(self.settings)
+        documento = reiniciado.listar()[0]
+        self.assertEqual(documento['procesado_en'], resumen['procesado_en'])
+        self.assertEqual(valores_documento(documento)[3], resumen['procesado_en'])
+
     def test_reprocesar_conserva_revision_y_seleccion_sin_duplicar(self):
         with patch('sistema_costos.services.procesamiento_documentos.procesar_pdf', side_effect=self.extraer) as extraer:
             self.servicio.procesar(self.pdf)
