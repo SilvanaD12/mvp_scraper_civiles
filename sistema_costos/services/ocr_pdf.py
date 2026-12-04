@@ -11,7 +11,10 @@ class ErrorOCR(RuntimeError):
 
 
 class LectorOCR:
-    def __init__(self, ruta: Path):
+    def __init__(self, ruta: Path, *, psm=6, dpi=300):
+        if psm not in (3, 4, 6, 11) or not 150 <= dpi <= 400:
+            raise ValueError('Parámetros de OCR fuera del rango admitido.')
+        self.psm, self.dpi = psm, dpi
         self.documento = None
         try:
             import pypdfium2 as pdfium
@@ -48,14 +51,14 @@ class LectorOCR:
             pagina = self.documento[numero - 1]
             ancho, alto = pagina.get_size()
             # 300 dpi habituales; limita la memoria para páginas de gran formato.
-            escala = min(300 / 72, (25_000_000 / max(ancho * alto, 1)) ** .5)
+            escala = min(self.dpi / 72, (25_000_000 / max(ancho * alto, 1)) ** .5)
             bitmap = pagina.render(scale=escala)
             with tempfile.TemporaryDirectory(prefix='ceniteg_ocr_') as temp:
                 imagen = Path(temp) / 'pagina.png'
                 with bitmap.to_pil() as captura:
                     captura.save(imagen)
                 respuesta = subprocess.run(
-                    [self.ejecutable, str(imagen), 'stdout', '-l', self.idioma, '--psm', '6',
+                    [self.ejecutable, str(imagen), 'stdout', '-l', self.idioma, '--psm', str(self.psm),
                      '-c', 'preserve_interword_spaces=1'],
                     capture_output=True, timeout=90, **self._opciones())
                 if respuesta.returncode:

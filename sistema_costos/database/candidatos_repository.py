@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+from contextlib import nullcontext
 
 from dataclasses import asdict
 from datetime import datetime, timezone
@@ -104,6 +105,12 @@ class CandidatosRepository:
                 ("lugar", "TEXT"),
                 ("monto_texto", "TEXT"),
                 ("tipo_monto", "TEXT"),
+                ("vigente", "INTEGER NOT NULL DEFAULT 1"),
+                ("version_procesamiento", "TEXT"),
+                ("mano_obra_texto", "TEXT"),
+                ("materiales_texto", "TEXT"),
+                ("equipos_texto", "TEXT"),
+                ("parcial_texto", "TEXT"),
             ):
                 if nombre not in columnas:
                     db.execute(
@@ -116,6 +123,8 @@ class CandidatosRepository:
                 "(version, aplicada_en) "
                 "VALUES (2, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))"
             )
+            db.execute("INSERT OR IGNORE INTO revision_migrations (version, aplicada_en) "
+                       "VALUES (3, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))")
 
     def registrar_documento(
         self,
@@ -124,6 +133,7 @@ class CandidatosRepository:
         ruta_local: str,
         fuente: str,
         obra_clave: str | None = None,
+        *, conexion=None,
     ) -> None:
         valores = (
             documento_id,
@@ -142,7 +152,7 @@ class CandidatosRepository:
                 "son obligatorios."
             )
 
-        with DatabaseConnection(self.path) as db:
+        with (nullcontext(conexion) if conexion is not None else DatabaseConnection(self.path)) as db:
             existente = db.fetch_one(
                 """
                 SELECT id, nombre, ruta_local, fuente, obra_clave
@@ -174,7 +184,7 @@ class CandidatosRepository:
                 valores,
             )
 
-    def guardar(self, candidato: PartidaCandidata) -> str:
+    def guardar(self, candidato: PartidaCandidata, *, conexion=None) -> str:
         datos = asdict(candidato)
 
         nuevos = (
@@ -183,6 +193,10 @@ class CandidatosRepository:
             "lugar",
             "monto_texto",
             "tipo_monto",
+            "mano_obra_texto",
+            "materiales_texto",
+            "equipos_texto",
+            "parcial_texto",
         )
 
         # Mantener los identificadores de las partidas existentes.
@@ -219,7 +233,7 @@ class CandidatosRepository:
             for campo in nuevos
         )
 
-        with DatabaseConnection(self.path) as db:
+        with (nullcontext(conexion) if conexion is not None else DatabaseConnection(self.path)) as db:
             db.execute(
                 f"INSERT INTO partidas_candidatas "
                 f"(id, {columnas}, creado_en) "
@@ -256,6 +270,7 @@ class CandidatosRepository:
             consulta += " WHERE c.estado = ?"
             parametros = (EstadoRevision(estado).value,)
 
+        consulta += " AND c.vigente = 1" if estado is not None else " WHERE c.vigente = 1"
         consulta += " ORDER BY c.creado_en DESC, c.id"
 
         with DatabaseConnection(self.path) as db:

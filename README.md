@@ -132,10 +132,108 @@ Los módulos anteriores de Sodimac, ETL y exportación se conservan.
 La instalación de paquetes usa el [formato de requisitos de pip](https://pip.pypa.io/en/stable/user_guide/#requirements-files).
 Chromium se prepara por separado con el [instalador de navegadores de Playwright](https://playwright.dev/python/docs/browsers).
 
-## Siguiente entrega
+## Procesamiento documental: avance del 3 de diciembre
 
-1. Confirmar con el civil qué componente del campamento se va a estimar.
-2. Revisar términos de referencia y planos; identificar metrados y APUs.
-3. Extraer texto/OCR con documento y página y revisar los valores.
-4. Implementar y contrastar un presupuesto por partidas.
-5. Añadir paginación SEACE y ampliar referencias cuando el piloto esté estable.
+La rama `feature/backend-extraccion-documental` parte de
+`feature/frontend-recorrido-documentos` de Silvana (1 de diciembre), que incluye
+los filtros del 30 de noviembre. Mantiene su navegación y añade estas mejoras:
+
+- Reutilización por SHA-256 del contenido, versión del extractor y opciones.
+  Reabrir o volver a consultar no repite OCR si la extracción completa ya existe.
+  Cada procedencia conserva su documento, obra y selección independientes.
+- Guardado transaccional de documento, hallazgos, páginas y resumen. Un error
+  durante el guardado revierte la operación; un fallo de OCR no sustituye una
+  extracción anterior. Los errores OCR no se guardan como caché completa.
+- Reprocesamiento explícito. Conserva revisiones y selecciones. Si una partida
+  anterior desaparece, queda con `vigente=0`, se aparta de los hallazgos actuales
+  y el estimador impide utilizarla hasta revisar la nueva extracción.
+- Lectura de páginas mixtas con cabecera digital corta e imágenes. Conserva
+  `texto_pdf` y `texto_ocr` separados. La detección automática es una heurística;
+  para otros casos existe el modo `siempre`.
+- Reconocimiento de páginas de continuación de la revista COSTO: exige el
+  título y dos filas con componentes cuya suma coincide con P.U. (tolerancia
+  S/ 0.05). No interpreta cualquier número de una página como precio.
+- Más conceptos: presupuesto base/de obra, valor estimado, monto de oferta,
+  monto adjudicado, gastos generales, utilidad e IGV. Un porcentaje sin importe
+  monetario no se convierte en costo. Un `TOTAL` sin contexto queda en el texto.
+- Mano de obra, materiales, equipos y parcial se conservan en campos propios
+  cuando las columnas se reconocen. El estimador continúa usando P.U. por
+  metrado; no vuelve a sumar componentes que ya están incluidos en P.U.
+
+### Contrato para la interfaz
+
+`ProcesamientoDocumentos.procesar(ruta, ..., reprocesar=False, opciones=None,
+progreso=None)` devuelve el resumen existente y añade:
+
+| Campo | Significado |
+| --- | --- |
+| `desde_cache`, `extraido_en`, `version_extractor`, `tiempo_segundos` | Reutilización, fecha original, versión y tiempo de la consulta |
+| `tipos_monto`, `clasificacion` | Conceptos detectados; la clasificación no equivale a validación civil |
+| `ocr_incompleto`, `avisos` | Fallos o límites de lectura |
+| `contexto_origen` | Origen de obra/año/lugar: texto del documento, metadatos o ingreso manual |
+| `hallazgos_anteriores_conservados` | Hallazgos históricos que ya no aparecen en la extracción actual |
+
+Los candidatos incluyen `mano_obra_texto`, `materiales_texto`, `equipos_texto`
+y `parcial_texto`. Los valores no encontrados siguen siendo `None`. En páginas,
+`metodo` distingue `texto_pdf`, `ocr`, `mixto` y `sin_texto`.
+El año procedente de metadatos puede ser el de publicación: no demuestra la
+vigencia del precio. La moneda no se completa por ubicación del proyecto.
+
+`progreso(evento)` recibe etapas reales: `lectura`, `ocr`, `pagina_completa`,
+`cache` y `guardado`, con página/total cuando corresponda. Está disponible para
+que el frontend conecte su indicador; todavía no hay una barra nueva en la UI.
+El botón normal recupera el guardado y el estado lo indica. La API
+`reprocesar=True`, el método `reprocesar()` del panel y la CLI fuerzan la lectura.
+
+### Procesador independiente
+
+Desde la raíz del repositorio, para probar sin modificar `datos_locales`:
+
+```powershell
+.\.venv\Scripts\python.exe -m scripts.procesar_pdf "C:\ruta\presupuesto.pdf" --datos-dir tmp\prueba_pdf --salida tmp\prueba_pdf\resultado.json --incluir-texto --progreso
+```
+
+Para repetir la lectura: `--reprocesar`. Opciones OCR: `--modo-ocr auto`,
+`siempre` o `nunca`; `--psm 3`, `4`, `6` u `11`; `--dpi 150..400`.
+El JSON incluye hallazgos, documento, página y evidencia; con `--incluir-texto`
+también se exportan las páginas. El resumen se escribe por stdout y el progreso
+por stderr. Los errores de entrada se devuelven como JSON y código de salida 1.
+
+### Comparación de motores
+
+RapidOCR queda como experimento independiente; el motor de la app sigue siendo
+Tesseract. RapidOCR también realiza OCR. Sus coordenadas permiten experimentar
+con la reconstrucción de filas, pero no resuelven automáticamente cualquier tabla.
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements-ocr-evaluacion.txt
+.\.venv\Scripts\python.exe -m scripts.comparar_ocr "C:\ruta\tabla-marzo-imagen.pdf" --referencia tests\fixtures\referencia_marzo_pagina6.json --salida tmp\comparacion_ocr
+```
+
+El experimento compara Tesseract PSM 3/6 con RapidOCR latino sobre la misma
+página y resolución. Guarda tiempo, texto, hallazgos y celdas/coordenadas de
+RapidOCR. Este último usa una reconstrucción experimental para **dos columnas
+de COSTO**; no debe aplicarse sin ajuste a otros documentos.
+La primera ejecución puede descargar modelos públicos, sin enviar el PDF.
+Las tres filas de referencia son una muestra parcial: acertarlas no demuestra
+precisión ni cobertura sobre toda la página. Los PDFs de prueba no se incluyen
+en GitHub.
+
+El [registro de validación del 3 de diciembre](docs/validacion_extraccion_2026-12-03.json)
+contiene los resultados medidos, el alcance de las pruebas y los pendientes.
+
+Referencias técnicas: [calidad y tablas en Tesseract](https://tesseract-ocr.github.io/tessdoc/ImproveQuality.html)
+y [salida con coordenadas de RapidOCR](https://rapidai.github.io/RapidOCRDocs/main/en/install_usage/rapidocr/usage/).
+
+## Siguientes validaciones del reparto
+
+1. Ampliar el conjunto de PDFs digitales, escaneados, mixtos y sin costos;
+   acordar con el civil más filas y campos de referencia.
+2. Revisar los candidatos adicionales de RapidOCR antes de integrarlo en la app.
+   Quedan pendientes pruebas de giro, inclinación y contraste de distintos escáneres.
+3. Completar formatos APU y tablas que aún no se reconocen; comprobar costos
+   generales con porcentajes y sus importes en documentos reales.
+4. Completar búsqueda progresiva, descubrimiento de expedientes y comparación
+   de partidas con atributos técnicos; no basta una palabra o un monto global.
+5. Conectar el indicador de etapas del backend al frontend y validar un
+   presupuesto por partidas con metrados y alcance revisados por el civil.

@@ -16,7 +16,7 @@ NUM = r'\d+(?:[.,]\d+)*'
 MONEDA = r'(?:S\s*/\.?|PEN\b|US\s*\$|USD\b|\$)'
 PRECIO = rf'(?P<moneda>{MONEDA})?\s*(?P<precio>{NUM})'
 UNIDAD = r'(?:m[23²³]|m\.l\.|ml|m|kg|t|glb|global|und\.?|unid\.?|u|pza|pto|ha|hh|hm|h|dia|día|mes|jgo|l)'
-PU = r'(?:precio\s+unitario|p\s*\.\s*u(?:nit(?:ario)?)?\.?|p\s+unitario)'
+PU = r'(?:precios?\s+unitarios?|costo\s+unitario|p\s*\.\s*u(?:nit(?:ario)?)?\.?|p\s+unitario)'
 CODIGO = r'(?:[A-Z]{1,3}\.)?\d+(?:\.\d+)+\*?'
 INICIO_PARTIDA = re.compile(rf'^\s*{CODIGO}\s+', re.I)
 FILA = {
@@ -33,6 +33,20 @@ TIPOS_MONTO = {
     'monto total de inversion': 'inversion_total',
     'presupuesto total': 'presupuesto_total',
     'valor referencial': 'valor_referencial',
+    'total costo directo': 'costo_directo',
+    'costo directo total': 'costo_directo',
+    'costo total': 'costo_total',
+    'presupuesto de obra': 'presupuesto_total',
+    'total presupuesto': 'presupuesto_total',
+    'presupuesto base': 'presupuesto_base',
+    'valor estimado': 'valor_estimado',
+    'monto adjudicado': 'monto_adjudicado',
+    'monto de la oferta': 'monto_oferta',
+    'monto total de oferta': 'monto_oferta',
+    'gastos generales': 'gastos_generales',
+    'utilidad': 'utilidad',
+    'igv': 'igv',
+    'i.g.v.': 'igv',
 }
 ETIQUETAS_MONTO = {
     'costo_directo': 'Costo directo',
@@ -40,10 +54,20 @@ ETIQUETAS_MONTO = {
     'inversion_total': 'Inversión total',
     'presupuesto_total': 'Presupuesto total',
     'valor_referencial': 'Valor referencial',
+    'costo_total': 'Costo total',
+    'presupuesto_base': 'Presupuesto base',
+    'valor_estimado': 'Valor estimado',
+    'monto_adjudicado': 'Monto adjudicado',
+    'monto_oferta': 'Monto de oferta',
+    'gastos_generales': 'Gastos generales',
+    'utilidad': 'Utilidad',
+    'igv': 'IGV',
 }
-CONCEPTO = '|'.join(sorted(TIPOS_MONTO, key=len, reverse=True)).replace('inversion', 'inversi[oó]n')
+CONCEPTO = '|'.join(re.escape(c).replace(r'\ ', r'\s+') for c in
+                    sorted(TIPOS_MONTO, key=len, reverse=True)).replace('inversion', 'inversi[oó]n')
 LINEA_MONTO = re.compile(
-    rf'^\s*(?P<concepto>{CONCEPTO})\s*[:=\-–]?\s*(?P<valor>.*)$', re.I)
+    rf'^\s*(?P<concepto>{CONCEPTO})\s*[:=\-–]?\s*'
+    rf'(?:\(?\s*{NUM}\s*%\s*\)?\s*)?(?P<valor>.*)$', re.I)
 VALOR_MONTO = re.compile(
     rf'^(?P<moneda>{MONEDA})?\s*(?P<valor>{NUM})(?:\s*(?P<posterior>soles|PEN|USD|dólares))?\s*$', re.I)
 
@@ -167,6 +191,7 @@ def extraer_tablas(documento_id: str, pagina: int, texto: str, *, ocr=False) -> 
                     precio_unitario_texto=campos['precio'], monto_texto=campos['precio'],
                     tipo_monto='precio_unitario',
                     moneda=moneda_de(campos['moneda'] or encabezado),
+                    parcial_texto=campos.get('total'),
                 ))
                 i += len(evidencia)
                 continue
@@ -190,7 +215,7 @@ def extraer_montos_generales(documento_id: str, pagina: int, texto: str, *, ocr=
         importe = VALOR_MONTO.fullmatch(valor)
         if not importe or decimal_seguro(importe['valor']) is None:
             continue
-        tipo = TIPOS_MONTO[normalizar(concepto['concepto'])]
+        tipo = TIPOS_MONTO[' '.join(normalizar(concepto['concepto']).split())]
         candidatos.append(PartidaCandidata(
             documento_id, pagina, ETIQUETAS_MONTO[tipo], evidencia,
             moneda=moneda_de(importe['moneda'] or importe['posterior'] or ''),

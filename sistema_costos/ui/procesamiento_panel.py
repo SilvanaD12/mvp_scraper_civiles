@@ -475,14 +475,14 @@ class ProcesamientoPanel(ctk.CTkFrame):
             text=f"Listo para procesar: {self.ruta_pendiente.name}"
         )
 
-    def procesar(self):
+    def procesar(self, *, reprocesar=False):
         if self.ruta_pendiente:
             ruta = self.ruta_pendiente
             obra = self.referencia.get().strip() or None
             self.app.run_task(
                 "Procesando PDF…",
                 lambda: self.service.procesar(
-                    ruta, obra_clave=obra
+                    ruta, obra_clave=obra, reprocesar=reprocesar
                 ),
                 self.completado,
             )
@@ -498,6 +498,7 @@ class ProcesamientoPanel(ctk.CTkFrame):
                     contexto=fila.get("contexto"),
                     archivo_origen=fila.get("archivo_origen"),
                     miembro_archivo=fila.get("miembro_archivo"),
+                    reprocesar=reprocesar,
                 ),
                 self.completado,
             )
@@ -520,7 +521,7 @@ class ProcesamientoPanel(ctk.CTkFrame):
         )
 
     def reprocesar(self):
-        self.procesar()
+        self.procesar(reprocesar=True)
 
     def vaciar_filtros(self):
         for entrada in (
@@ -555,7 +556,7 @@ class ProcesamientoPanel(ctk.CTkFrame):
             return
         self.app.status.configure(
             text_color=DISPONIBLE, text=(
-                f"Procesado: {resultado['nombre']} · "
+                f"{'Recuperado del guardado' if resultado.get('desde_cache') else 'Procesado'}: {resultado['nombre']} · "
                 f"{resultado['candidatos']} hallazgos."
             )
         )

@@ -6,6 +6,8 @@ from sistema_costos.services.extraccion_costos import decimal_seguro
 
 
 def precio_partida(fila: dict) -> Decimal:
+    if not fila.get('vigente', 1):
+        raise ValueError('La partida pertenece a una extracción anterior. Revisa el documento actualizado.')
     if fila.get("estado") == "rechazado":
         raise ValueError("La partida está rechazada.")
     # Las partidas guardadas antes del campo tipo_monto pueden tenerlo vacío.
