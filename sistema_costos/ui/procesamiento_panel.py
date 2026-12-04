@@ -18,11 +18,40 @@ from ..services.consulta_resultados import ConsultaResultados
 from costeo_mvp.partidas import precio_partida
 
 from .tema import BORDE, DISPONIBLE, PANEL, SECUNDARIO, SUPERFICIE, TEXTO
+from .detalle_partida import texto_detalle_partida
 
 
-class ProcesamientoPanel(ctk.CTkFrame):
+def dato_biblioteca(valor):
+    """Presenta los datos recibidos sin completar información ausente."""
+    texto = "" if valor is None else str(valor).strip()
+    return texto or "Sin registrar"
+
+
+def valores_documento(fila):
+    contexto = fila.get("contexto") or {}
+    etiquetas = {
+        "requiere_ocr": "Requiere OCR / sin texto",
+        "candidatos_encontrados": "Hallazgos encontrados",
+        "sin_partidas_reconocidas": "Sin partidas reconocidas",
+    }
+    estado = fila.get("estado")
+    return (
+        dato_biblioteca(fila.get("nombre")),
+        dato_biblioteca(contexto.get("obra") or fila.get("obra_clave")),
+        dato_biblioteca(contexto.get("lugar")),
+        dato_biblioteca(fila.get("procesado_en")),
+        etiquetas.get(estado, dato_biblioteca(estado)),
+        dato_biblioteca(fila.get("candidatos")),
+        dato_biblioteca(fila.get("fuente")),
+    )
+
+
+class ProcesamientoPanel(ctk.CTkScrollableFrame):
     def __init__(self, parent, app):
-        super().__init__(parent, fg_color="transparent")
+        super().__init__(
+            parent, fg_color="transparent", corner_radius=0,
+            orientation="vertical",
+        )
         from .references_app import table
 
         self.app = app
@@ -55,7 +84,7 @@ class ProcesamientoPanel(ctk.CTkFrame):
         )
 
         self.boton_documentos = app.button(
-            barra, "Ver documentos", self.alternar_documentos
+            barra, "Ver biblioteca", self.alternar_documentos
         )
         self.boton_documentos.pack(side="left", padx=4)
 
@@ -83,25 +112,47 @@ class ProcesamientoPanel(ctk.CTkFrame):
         self.documentos_frame.grid(row=2, column=0, sticky="ew", pady=4)
         self.documentos_frame.grid_columnconfigure(0, weight=1)
 
+        cabecera_biblioteca = ctk.CTkFrame(self.documentos_frame, fg_color="transparent")
+        cabecera_biblioteca.grid(row=0, column=0, sticky="ew", padx=6, pady=(6, 0))
+        ctk.CTkLabel(
+            cabecera_biblioteca,
+            text="Biblioteca de documentos procesados",
+            font=ctk.CTkFont(weight="bold"),
+        ).pack(side="left")
+        self.boton_pdf_documento = app.button(
+            cabecera_biblioteca, "Abrir PDF del documento",
+            self.abrir_pdf_documento, registrar=False,
+        )
+        self.boton_pdf_documento.pack(side="right", padx=4)
+        self.boton_pdf_documento.configure(state="disabled")
+
         self.referencia = ctk.CTkEntry(
             self.documentos_frame,
             placeholder_text="Obra / referencia opcional para la próxima carga",
         )
-        self.referencia.grid(row=0, column=0, sticky="ew", padx=6, pady=6)
+        self.referencia.grid(row=1, column=0, sticky="ew", padx=6, pady=6)
         app.inputs.append(self.referencia)
 
         frame, self.tabla = table(
             self.documentos_frame,
             [
-                ("nombre", "Documento", 510),
-                ("fuente", "Fuente", 130),
-                ("estado", "Resultado", 260),
+                ("nombre", "Documento", 290),
+                ("obra", "Obra / referencia", 220),
+                ("lugar", "Ubicación registrada", 160),
+                ("fecha", "Fecha de procesamiento", 200),
+                ("estado", "Estado", 230),
                 ("candidatos", "Hallazgos", 90),
+                ("fuente", "Fuente", 130),
             ],
             height=3,
         )
-        frame.grid(row=1, column=0, sticky="ew", padx=6, pady=4)
+        frame.grid(row=2, column=0, sticky="ew", padx=6, pady=4)
         self.tabla.bind("<<TreeviewSelect>>", self.seleccionar)
+        self.biblioteca_estado = ctk.CTkLabel(
+            self.documentos_frame, text="", anchor="w", justify="left",
+            wraplength=1100, text_color=SECUNDARIO,
+        )
+        self.biblioteca_estado.grid(row=3, column=0, sticky="ew", padx=6, pady=(0, 6))
         self.documentos_frame.grid_remove()
 
         bloque_filtros = ctk.CTkFrame(
@@ -325,7 +376,7 @@ class ProcesamientoPanel(ctk.CTkFrame):
 
         ctk.CTkLabel(
             self.detalle_frame,
-            text="Detalle de la partida",
+            text="Detalle y evidencia de la partida",
             text_color=TEXTO,
             anchor="w",
             font=ctk.CTkFont(weight="bold"),
@@ -343,7 +394,7 @@ class ProcesamientoPanel(ctk.CTkFrame):
 
         self.detalle_texto = ctk.CTkTextbox(
             self.detalle_frame,
-            height=120,
+            height=220,
             wrap="word",
             fg_color=PANEL,
             text_color=TEXTO,
@@ -436,10 +487,40 @@ class ProcesamientoPanel(ctk.CTkFrame):
     def alternar_documentos(self):
         if self.documentos_frame.winfo_ismapped():
             self.documentos_frame.grid_remove()
-            self.boton_documentos.configure(text="Ver documentos")
+            self.boton_documentos.configure(text="Ver biblioteca")
         else:
             self.documentos_frame.grid()
-            self.boton_documentos.configure(text="Ocultar documentos")
+            self.boton_documentos.configure(text="Ocultar biblioteca")
+
+    def actualizar_biblioteca(self):
+        # Puede llegar un evento de selección durante la construcción de la tabla.
+        if not hasattr(self, "biblioteca_estado"):
+            return
+        texto = f"Documentos procesados: {len(self.filas)}."
+        if self.actual:
+            nombre, obra, lugar, fecha, estado, cantidad, fuente = valores_documento(self.actual)
+            texto += (f" Seleccionado: {nombre}\n"
+                      f"Obra / referencia: {obra} · Ubicación: {lugar} · Fecha: {fecha}"
+                      f" · Estado: {estado} · Hallazgos: {cantidad} · Fuente: {fuente}")
+        elif self.filas:
+            texto += " Selecciona uno para consultar sus hallazgos o abrir el PDF."
+        else:
+            texto += " Carga un PDF para incorporarlo a la biblioteca."
+        self.biblioteca_estado.configure(text=texto)
+        disponible = bool(self.actual and self.actual.get("ruta_local") and not self.app.busy)
+        self.boton_pdf_documento.configure(state="normal" if disponible else "disabled")
+
+    def abrir_pdf_documento(self):
+        if self.app.busy:
+            return
+        if not self.actual:
+            self.app.notice("Selecciona un documento de la biblioteca.")
+            return
+        ruta = self.actual.get("ruta_local")
+        if not ruta:
+            self.app.notice("El documento no tiene una ruta de PDF registrada.")
+            return
+        self.app.open_path(Path(ruta))
 
     def mensaje(self, texto):
         self.contador.configure(text=texto)
@@ -453,23 +534,12 @@ class ProcesamientoPanel(ctk.CTkFrame):
         self.actual = None
         self.tabla.delete(*self.tabla.get_children())
 
-        etiquetas = {
-            "requiere_ocr": "Requiere OCR / sin texto",
-            "candidatos_encontrados": "Hallazgos encontrados",
-            "sin_partidas_reconocidas": "Sin partidas reconocidas",
-        }
-
         for fila in self.filas:
             self.tabla.insert(
                 "",
                 "end",
                 iid=fila["documento_id"],
-                values=(
-                    fila["nombre"],
-                    fila["fuente"],
-                    etiquetas.get(fila["estado"], fila["estado"]),
-                    fila["candidatos"],
-                ),
+                values=valores_documento(fila),
             )
             if fila["documento_id"] == conservar:
                 self.actual = fila
@@ -479,6 +549,7 @@ class ProcesamientoPanel(ctk.CTkFrame):
         elif conservar:
             self.resumen.configure(text="Seleccione un documento.")
 
+        self.actualizar_biblioteca()
         self.actualizar_resultados()
 
     def cargar(self):
@@ -761,6 +832,7 @@ class ProcesamientoPanel(ctk.CTkFrame):
         self.ayuda_acciones.configure(text=ayuda)
         self.actualizar_detalle()
         self.actualizar_recorrido()
+        self.actualizar_biblioteca()
 
     def contar(self):
         self.actualizar_acciones()
@@ -867,26 +939,12 @@ class ProcesamientoPanel(ctk.CTkFrame):
         referencia = self.revision.describir_fuente(fila) if fila else None
 
         if fila and referencia:
-            descripcion = fila.get("descripcion") or "Sin descripción"
-            unidad = fila.get("unidad") or "Sin registrar"
-            precio = fila.get("precio_unitario_texto") or "Sin extraer"
-            moneda = fila.get("moneda") or "Sin registrar"
-            documento = referencia.documento or "Sin registrar"
-            pagina = referencia.pagina or "Sin registrar"
-            fuente = fila.get("fuente") or "Sin registrar"
-
-            texto = (
-                f"{descripcion}\n\n"
-                f"Precio unitario: {precio}    Moneda: {moneda}    Unidad: {unidad}\n"
-                f"Documento: {documento}\n"
-                f"Página de referencia: {pagina}    Fuente: {fuente}"
-            )
-            if referencia.aviso:
-                texto += f"\n{referencia.aviso}"
+            texto = texto_detalle_partida(fila, referencia)
 
         self.detalle_texto.configure(state="normal")
         self.detalle_texto.delete("1.0", "end")
         self.detalle_texto.insert("1.0", texto)
+        self.detalle_texto.yview_moveto(0)
         self.detalle_texto.configure(state="disabled")
 
         disponible = referencia is not None and referencia.disponible and not self.app.busy

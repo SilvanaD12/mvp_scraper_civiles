@@ -16,6 +16,7 @@ from sistema_costos.database.partidas_seleccionadas_repository import (
 from sistema_costos.services.revision_candidatos import RevisionCandidatosService
 
 from .dialogo_metrado import DialogoMetrado
+from .detalle_partida import texto_detalle_partida
 from .tema import PANEL, TEXTO
 
 
@@ -118,7 +119,7 @@ class EstimacionPartidas(ttk.Frame):
 
         ttk.Label(
             detalle,
-            text="Detalle de la partida",
+            text="Detalle y evidencia de la partida",
             style="Section.TLabel",
         ).grid(row=0, column=0, sticky="w", pady=(0, 6))
 
@@ -134,7 +135,7 @@ class EstimacionPartidas(ttk.Frame):
 
         self.detalle_texto = ctk.CTkTextbox(
             detalle,
-            height=140,
+            height=180,
             wrap="word",
             fg_color=PANEL,
             text_color=TEXTO,
@@ -265,25 +266,12 @@ class EstimacionPartidas(ttk.Frame):
         referencia = self.revision.describir_fuente(fila) if fila else None
 
         if fila and referencia:
-            descripcion = fila.get("descripcion") or "Sin descripción"
-            documento = referencia.documento or "Sin registrar"
-            pagina = referencia.pagina or "Sin registrar"
-            fuente = fila.get("fuente") or "Sin registrar"
-
-            texto = (
-                f"{descripcion}\n\n"
-                f"Metrado: {fila['metrado']} {fila['unidad']}    "
-                f"Precio unitario: {fila['moneda']} {fila['precio']}\n"
-                f"Parcial: {fila['moneda']} {fila['parcial']}\n"
-                f"Documento: {documento}\n"
-                f"Página de referencia: {pagina}    Fuente: {fuente}"
-            )
-            if referencia.aviso:
-                texto += f"\n{referencia.aviso}"
+            texto = texto_detalle_partida(fila, referencia, estimacion=True)
 
         self.detalle_texto.configure(state="normal")
         self.detalle_texto.delete("1.0", "end")
         self.detalle_texto.insert("1.0", texto)
+        self.detalle_texto.yview_moveto(0)
         self.detalle_texto.configure(state="disabled")
         self.boton_abrir_pdf.configure(
             state="normal" if referencia and referencia.disponible else "disabled",
