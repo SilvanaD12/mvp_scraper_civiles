@@ -51,7 +51,7 @@ class PartidasSeleccionadasRepository:
                     """
                     SELECT id
                     FROM partidas_candidatas
-                    WHERE id = ?
+                    WHERE id = ? AND vigente = 1
                     """,
                     (candidato_id,),
                 )
@@ -98,7 +98,7 @@ class PartidasSeleccionadasRepository:
         if guardadas:
             consulta += " WHERE s.candidato_id IS NOT NULL"
         else:
-            consulta += " WHERE s.candidato_id IS NULL"
+            consulta += " WHERE s.candidato_id IS NULL AND c.vigente = 1"
 
         consulta += " ORDER BY c.creado_en DESC, c.id"
 

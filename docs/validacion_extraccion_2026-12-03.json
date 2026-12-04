@@ -1,0 +1,60 @@
+{
+  "fecha": "2026-12-03",
+  "rama": "feature/backend-extraccion-documental",
+  "base_silvana": {"rama": "feature/frontend-recorrido-documentos", "commit": "31fc999", "fecha": "2026-12-01"},
+  "extractor": "2026-12-03.2",
+  "compatibilidad_pr_15_16": {
+    "fecha": "2026-12-04",
+    "pr_15": "1ccf6c0206524de9976129266a0f6b86ff40998a",
+    "pr_16": "4935bf674834957dc084b7871313537f75f65000",
+    "base_revision": "feature/frontend-detalle-contexto-partida",
+    "casos": 210,
+    "resultado": "OK",
+    "conservado": ["Biblioteca y desplazamiento vertical", "Detalle compartido con contexto y evidencia", "Apertura del PDF por documento o partida"],
+    "ajuste_backend": "Entrega de procesado_en para la biblioteca, incluso desde resúmenes antiguos.",
+    "limite": "Compatibilidad revisada en código y pruebas locales; no se realizó una revisión visual de la aplicación en esta entrega."
+  },
+  "verificacion_integracion": {
+    "fecha": "2026-12-04",
+    "base_integrada": "origin/main 5e12c0a",
+    "casos": 172,
+    "resultado": "OK",
+    "comando": ".venv/Scripts/python.exe -m unittest discover -s tests -q"
+  },
+  "datos_prueba": "tmp/validacion_diciembre; bases aisladas, sin modificar datos_locales",
+  "prueba_pdf_digital": {
+    "archivo": "03.-SUMPLEMENTO MARZO 2026.pdf",
+    "paginas": 59,
+    "modo_ocr": "nunca",
+    "precios_unitarios_candidatos": 936,
+    "montos_generales": 1,
+    "componentes_guardados": ["mano_obra_texto", "materiales_texto", "equipos_texto"],
+    "observacion": "Los candidatos no equivalen a valores validados. El modo nunca omite posibles costos de imágenes. Las tablas con texto girado pueden quedar incompletas."
+  },
+  "comparacion_ocr": {
+    "archivo": "tabla-marzo-imagen.pdf",
+    "procedencia": "Imagen de la página 6 del suplemento de marzo, página 1 del PDF derivado",
+    "dpi": 300,
+    "referencia": "tests/fixtures/referencia_marzo_pagina6.json",
+    "filas_referencia": 3,
+    "resultados": [
+      {"motor": "Tesseract", "psm": 3, "idioma": "spa+eng", "segundos": 18.409, "candidatos": 11, "referencias_acertadas": 0},
+      {"motor": "Tesseract", "psm": 6, "idioma": "spa+eng", "segundos": 16.808, "candidatos": 26, "referencias_acertadas": 3},
+      {"motor": "RapidOCR 3.10.0 / ONNX Runtime 1.32.0", "modelo_reconocimiento": "latin PP-OCRv5 mobile", "reconstruccion": "Coordenadas, dos tablas paralelas de COSTO; experimental", "segundos": 53.883, "candidatos": 119, "referencias_acertadas": 3}
+    ],
+    "limites": [
+      "Modelos descargados antes de esta medición; tiempos incluyen inicialización y varían según equipo/carga.",
+      "Tres filas no permiten medir precisión, falsos positivos ni cobertura de toda la página.",
+      "Más candidatos no prueban mayor exactitud. Los adicionales requieren cotejo.",
+      "Tesseract permanece como motor predeterminado; RapidOCR se ejecuta solo en el comparador."
+    ]
+  },
+  "regresiones": {
+    "comando": ".venv/Scripts/python.exe -m unittest discover -s tests -q",
+    "casos": 117,
+    "resultado": "OK",
+    "alcance": ["Persistencia A/B y recuperación tras reinstanciar servicio", "Caché por contenido, versión y configuración", "Procedencias independientes", "Rollback de guardado", "Conservación de revisión y selección", "Bloqueo de partida histórica en estimador", "No cachear fallo OCR", "Página mixta y conservación de texto digital ante fallo", "Continuación COSTO con sumas comprobables", "Montos generales y porcentajes sin inventar valores", "Regresiones existentes de interfaz y portales con pruebas locales"],
+    "nota": "Las pruebas de páginas mixtas usan dobles de prueba; falta ampliar validación con escaneos mixtos reales. No se probaron consultas nuevas a SEACE/INFOBRAS en esta entrega."
+  },
+  "pendiente": ["Referencia manual ampliada con el ingeniero civil", "Más PDFs independientes y escaneos reales", "Giro, inclinación, contraste y tablas complejas", "Validar candidatos adicionales de RapidOCR antes de integrarlo", "Conectar eventos de etapa del backend con indicador visual", "Búsqueda progresiva y comparabilidad técnica de partidas del reparto"]
+}

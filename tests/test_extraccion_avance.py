@@ -49,8 +49,8 @@ class ExtraccionAvanceTests(unittest.TestCase):
                  'Monto total de oferta: S/ 99.00\nValor referencial: 1.234')
         filas = extraer_montos_generales('pdf', 3, texto)
         self.assertEqual([f.tipo_monto for f in filas],
-                         ['costo_directo', 'presupuesto_contractual', 'inversion_total'])
-        self.assertEqual([f.moneda for f in filas], ['PEN', 'USD', 'PEN'])
+                         ['costo_directo', 'presupuesto_contractual', 'inversion_total', 'monto_oferta'])
+        self.assertEqual([f.moneda for f in filas], ['PEN', 'USD', 'PEN', 'PEN'])
         self.assertEqual(filas[2].monto_texto, '1.234,56')
         self.assertTrue(all(f.precio_unitario_texto is None and f.unidad is None for f in filas))
 

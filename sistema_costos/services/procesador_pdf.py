@@ -73,6 +73,7 @@ def _filas_costo_ocr(documento_id: str, pagina: int, texto: str) -> list[Partida
                 documento_id, pagina, f"{m['codigo']} {m['descripcion'].strip()}", evidencia,
                 unidad=m['unidad'], precio_unitario_texto=m['pu'], moneda=moneda_de(texto),
                 monto_texto=m['pu'], tipo_monto='precio_unitario',
+                mano_obra_texto=m['mo'], materiales_texto=m['mat'], equipos_texto=m['equ'],
             ))
     # Si la cabecera es ilegible, exigir más de una fila coherente de la serie OE.
     return candidatos if len(candidatos) >= 2 else []
@@ -81,8 +82,10 @@ def _filas_costo_ocr(documento_id: str, pagina: int, texto: str) -> list[Partida
 def extraer_partidas(documento_id: str, pagina: int, texto: str, *, ocr=False) -> list[PartidaCandidata]:
     """Solo formatos comprobables; no adivina columnas ni completa valores ausentes."""
     cabecera = normalizar(texto)
-    es_costo = ('precios de partidas' in cabecera and
-                re.search(r'p\s*\.\s*u\s*\.', cabecera) is not None)
+    # Las páginas de continuación de COSTO repiten el título, pero no P.U.
+    titulo_costo = 'precios de partidas' in cabecera
+    cabecera_costo = re.search(r'p\s*\.\s*u\s*\.', cabecera) is not None
+    es_costo = titulo_costo
     es_presupuesto = ('presupuesto' in cabecera and 'metrado' in cabecera and
                       re.search(r'precio\s+unitario|p\s*\.\s*u\s*\.', cabecera) is not None)
     candidatos = []
@@ -112,7 +115,11 @@ def extraer_partidas(documento_id: str, pagina: int, texto: str, *, ocr=False) -
             cantidad_texto=campos.get('cantidad'), precio_unitario_texto=campos['pu'],
             monto_texto=campos['pu'], tipo_monto='precio_unitario',
             moneda='PEN' if re.search(r'S\s*/\.?|soles', texto, re.I) else None,
+            mano_obra_texto=campos.get('mo'), materiales_texto=campos.get('mat'),
+            equipos_texto=campos.get('equ'), parcial_texto=campos.get('total'),
         ))
+    if titulo_costo and not cabecera_costo and len(candidatos) < 2:
+        candidatos = []
     existentes = {(normalizar(c.descripcion), c.unidad.casefold(), c.precio_unitario_texto)
                   for c in candidatos}
     nuevas = extraer_tablas(documento_id, pagina, texto, ocr=ocr)
@@ -133,6 +140,8 @@ class PaginaExtraida:
     texto: str
     terminos: list[str]
     metodo: str = "texto_pdf"
+    texto_pdf: str = ''
+    texto_ocr: str = ''
 
 
 @dataclass
@@ -141,6 +150,7 @@ class ResultadoPDF:
     candidatos: list[PartidaCandidata] = field(default_factory=list)
     terminos_titulo: list[str] = field(default_factory=list)
     avisos: list[str] = field(default_factory=list)
+    ocr_incompleto: bool = False
 
     @property
     def estado(self) -> str:
@@ -151,10 +161,16 @@ class ResultadoPDF:
         return 'sin_partidas_reconocidas'
 
 
-def procesar_pdf(ruta: Path, documento_id: str, titulo: str) -> ResultadoPDF:
+def procesar_pdf(ruta: Path, documento_id: str, titulo: str, *, modo_ocr='auto',
+                 psm=6, dpi=300, progreso=None) -> ResultadoPDF:
     from pypdf import PdfReader
     from pypdf.errors import PdfReadError
 
+    ruta = Path(ruta)
+    if modo_ocr not in ('auto', 'siempre', 'nunca'):
+        raise ValueError('Modo OCR inválido: use auto, siempre o nunca.')
+    if psm not in (3, 4, 6, 11) or not 150 <= dpi <= 400:
+        raise ValueError('Use PSM 3, 4, 6 u 11 y resolución entre 150 y 400 dpi.')
     if ruta.suffix.lower() != '.pdf' or not ruta.is_file():
         raise ValueError('Seleccione un archivo PDF existente. ZIP y RAR deben descomprimirse primero.')
     ocr = None
@@ -165,29 +181,48 @@ def procesar_pdf(ruta: Path, documento_id: str, titulo: str) -> ResultadoPDF:
             raise ValueError('El PDF está protegido. Proporcione una copia accesible para procesarlo.')
         resultado = ResultadoPDF(terminos_titulo=detectar_terminos(titulo))
         for indice, pagina in enumerate(lector.pages, 1):
-            texto = pagina.extract_text() or ''
+            if progreso:
+                progreso({'etapa': 'lectura', 'pagina': indice, 'total_paginas': len(lector.pages)})
+            texto_pdf = pagina.extract_text() or ''
+            texto = texto_pdf
+            texto_ocr = ''
             metodo = 'texto_pdf'
-            if not texto.strip() and not ocr_no_disponible:
+            # Una cabecera digital corta no significa que la tabla sea digital.
+            mixto = len(re.sub(r'\s', '', texto_pdf)) < 200 and len(pagina.images) > 0
+            necesita_ocr = modo_ocr == 'siempre' or (modo_ocr == 'auto' and (not texto.strip() or mixto))
+            if necesita_ocr and not ocr_no_disponible:
                 try:
                     if ocr is None:
-                        ocr = LectorOCR(ruta)
+                        ocr = LectorOCR(ruta) if (psm, dpi) == (6, 300) else LectorOCR(ruta, psm=psm, dpi=dpi)
                         if ocr.idioma == 'eng':
                             resultado.avisos.append('OCR con idioma inglés; instala español (spa) para mejorar acentos y términos.')
-                    texto = ocr.leer_pagina(indice)
-                    metodo = 'ocr' if texto.strip() else 'sin_texto'
+                    if progreso:
+                        progreso({'etapa': 'ocr', 'pagina': indice, 'total_paginas': len(lector.pages)})
+                    texto_ocr = ocr.leer_pagina(indice)
+                    texto = '\n'.join(t for t in (texto_pdf, texto_ocr) if t.strip())
+                    metodo = ('mixto' if texto_pdf.strip() else 'ocr') if texto_ocr.strip() else (
+                        'texto_pdf' if texto_pdf.strip() else 'sin_texto')
                 except ErrorOCR as error:
-                    resultado.avisos.append(str(error))
+                    resultado.ocr_incompleto = True
+                    resultado.avisos.append(f'Página {indice}: {error}')
                     if ocr is None:
                         ocr_no_disponible = True
-                    metodo = 'sin_texto'
+                    metodo = 'texto_pdf' if texto_pdf.strip() else 'sin_texto'
+            elif necesita_ocr:
+                resultado.ocr_incompleto = True
+                metodo = 'texto_pdf' if texto_pdf.strip() else 'sin_texto'
             elif not texto.strip():
                 metodo = 'sin_texto'
-            resultado.paginas.append(PaginaExtraida(indice, texto, detectar_terminos(texto), metodo))
-            partidas = extraer_partidas(documento_id, indice, texto, ocr=metodo == 'ocr')
-            montos = extraer_montos_generales(documento_id, indice, texto, ocr=metodo == 'ocr')
+            resultado.paginas.append(PaginaExtraida(indice, texto, detectar_terminos(texto), metodo,
+                                                   texto_pdf, texto_ocr))
+            partidas = extraer_partidas(documento_id, indice, texto_pdf)
+            montos = extraer_montos_generales(documento_id, indice, texto_pdf)
+            if texto_ocr:
+                partidas.extend(extraer_partidas(documento_id, indice, texto_ocr, ocr=True))
+                montos.extend(extraer_montos_generales(documento_id, indice, texto_ocr, ocr=True))
             # En PDFs digitales, la representación espacial puede recomponer
             # columnas que el orden interno del PDF separa en líneas.
-            if metodo == 'texto_pdf' and not partidas and (resultado.terminos_titulo or detectar_terminos(texto)):
+            if metodo == 'texto_pdf' and not partidas and texto_pdf.strip():
                 try:
                     texto_tabular = pagina.extract_text(extraction_mode='layout') or ''
                     partidas = extraer_partidas(documento_id, indice, texto_tabular)
@@ -195,13 +230,24 @@ def procesar_pdf(ruta: Path, documento_id: str, titulo: str) -> ResultadoPDF:
                         montos = extraer_montos_generales(documento_id, indice, texto_tabular)
                 except (PdfReadError, ValueError):
                     resultado.avisos.append(f'Página {indice}: no se pudo recomponer la tabla digital.')
-            resultado.candidatos.extend(partidas + montos)
+            # Las mismas celdas pueden aparecer en la capa digital y en OCR.
+            vistos = set()
+            for candidato in partidas + montos:
+                clave = (normalizar(candidato.descripcion), candidato.unidad,
+                         candidato.cantidad_texto, candidato.monto_texto, candidato.moneda,
+                         candidato.tipo_monto)
+                if clave not in vistos:
+                    vistos.add(clave)
+                    resultado.candidatos.append(candidato)
+            if progreso:
+                progreso({'etapa': 'pagina_completa', 'pagina': indice,
+                          'total_paginas': len(lector.pages), 'candidatos': len(vistos)})
     except (PdfReadError, OSError) as error:
         raise ValueError(f'No se pudo leer el PDF: {error}') from error
     finally:
         if ocr is not None:
             ocr.cerrar()
-    paginas_ocr = [p.numero for p in resultado.paginas if p.metodo == 'ocr']
+    paginas_ocr = [p.numero for p in resultado.paginas if p.metodo in ('ocr', 'mixto')]
     if paginas_ocr:
         resultado.avisos.append('Texto recuperado por OCR en páginas: ' + ', '.join(map(str, paginas_ocr)) + '. La lectura puede contener errores.')
     sin_texto = sum(not p.texto.strip() for p in resultado.paginas)

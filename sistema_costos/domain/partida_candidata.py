@@ -26,6 +26,10 @@ class PartidaCandidata:
     lugar: str | None = None
     monto_texto: str | None = None
     tipo_monto: str | None = None
+    mano_obra_texto: str | None = None
+    materiales_texto: str | None = None
+    equipos_texto: str | None = None
+    parcial_texto: str | None = None
 
     def __post_init__(self) -> None:
         if not self.documento_id.strip():

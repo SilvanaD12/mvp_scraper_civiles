@@ -1,0 +1,11 @@
+{
+  "documento": "03.-SUMPLEMENTO MARZO 2026.pdf",
+  "pagina_original": 6,
+  "pagina_scan_derivado": 1,
+  "alcance": "Tres filas cotejadas visualmente en el avance anterior; pendiente ampliar con validación civil.",
+  "filas": [
+    {"codigo": "OE.2.3.6.1.35*", "unidad": "M3", "precio": "607.51"},
+    {"codigo": "OE.2.3.6.1.36*", "unidad": "M3", "precio": "627.12"},
+    {"codigo": "OE.2.3.6.1.38*", "unidad": "M3", "precio": "720.30"}
+  ]
+}

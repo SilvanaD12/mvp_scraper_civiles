@@ -1,0 +1,4 @@
+# Solo para comparar motores. No cambia el OCR predeterminado de la aplicación.
+-r requirements-ocr.txt
+rapidocr==3.10.0
+onnxruntime==1.32.0

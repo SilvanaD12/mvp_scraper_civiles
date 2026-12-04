@@ -44,7 +44,8 @@ class GestionDescargasTests(unittest.TestCase):
         repo.revisar(candidato, EstadoRevision.REVISADO)
         self.selecciones.guardar([candidato])
         with DatabaseConnection(self.settings.database_path) as db:
-            db.execute('INSERT INTO paginas_pdf VALUES (?, 1, ?, ?)', (identificador, 'Texto', '[]'))
+            db.execute('INSERT INTO paginas_pdf (documento_id,pagina,texto,terminos_json) VALUES (?, 1, ?, ?)',
+                       (identificador, 'Texto', '[]'))
             db.execute('INSERT INTO procesamiento_pdf VALUES (?, ?, ?, ?)',
                        (identificador, 'candidatos_encontrados', 'hoy', '{}'))
 
