@@ -138,6 +138,11 @@ La rama `feature/backend-extraccion-documental` parte de
 `feature/frontend-recorrido-documentos` de Silvana (1 de diciembre), que incluye
 los filtros del 30 de noviembre. Mantiene su navegación y añade estas mejoras:
 
+Antes de publicar el avance, el 4 de diciembre se integró también `main`
+(`5e12c0a`), con las mejoras de búsqueda de partidas, ayudas de documentos,
+edición de metrado y preparación del botón de exportación de Silvana.
+La verificación conjunta aprobó 172 pruebas locales.
+
 - Reutilización por SHA-256 del contenido, versión del extractor y opciones.
   Reabrir o volver a consultar no repite OCR si la extracción completa ya existe.
   Cada procedencia conserva su documento, obra y selección independientes.

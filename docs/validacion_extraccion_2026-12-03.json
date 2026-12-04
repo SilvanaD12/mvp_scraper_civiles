@@ -3,6 +3,13 @@
   "rama": "feature/backend-extraccion-documental",
   "base_silvana": {"rama": "feature/frontend-recorrido-documentos", "commit": "31fc999", "fecha": "2026-12-01"},
   "extractor": "2026-12-03.2",
+  "verificacion_integracion": {
+    "fecha": "2026-12-04",
+    "base_integrada": "origin/main 5e12c0a",
+    "casos": 172,
+    "resultado": "OK",
+    "comando": ".venv/Scripts/python.exe -m unittest discover -s tests -q"
+  },
   "datos_prueba": "tmp/validacion_diciembre; bases aisladas, sin modificar datos_locales",
   "prueba_pdf_digital": {
     "archivo": "03.-SUMPLEMENTO MARZO 2026.pdf",
