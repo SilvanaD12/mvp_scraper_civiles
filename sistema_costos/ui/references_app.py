@@ -121,6 +121,89 @@ def documentos_orientados(documentos, filtro="Todos"):
                   key=lambda item: prioridad[item[1]["grupo"]])
 
 
+AYUDAS_DOCUMENTOS = {
+    "Expediente técnico": {
+        "terminos": ("expediente tecnico", "expedientes tecnicos"),
+        "texto": (
+            "Puede reunir memoria, planos, especificaciones, presupuesto, APU y metrados. "
+            "Los anexos pueden estar separados o dentro de un ZIP/RAR.\n\n"
+            "Busca títulos como expediente técnico y revisa también los documentos anexos. "
+            "En Ver, Referencias amplias ayuda a revisar este tipo de referencia.\n\n"
+            "El título no confirma que se hayan incluido todos los anexos ni que existan precios unitarios."
+        ),
+    },
+    "Presupuesto": {
+        "terminos": ("presupuesto", "presupuestos"),
+        "texto": (
+            "Busca la tabla de partidas y comprueba qué columnas corresponden a unidad, "
+            "metrado, precio unitario y parcial.\n\n"
+            "En Ver, Posibles precios / APU reúne títulos con señales de presupuesto o precios. "
+            "El documento también puede contener totales generales.\n\n"
+            "No uses el presupuesto total como precio de una partida. Coteja la fila y su unidad en el PDF."
+        ),
+    },
+    "APU": {
+        "terminos": ("apu", "analisis de precios unitarios", "analisis de costos unitarios",
+                     "precios unitarios", "costos unitarios"),
+        "texto": (
+            "APU significa análisis de precios unitarios. Busca también títulos como "
+            "análisis de costos unitarios o precios unitarios.\n\n"
+            "En Ver, Posibles precios / APU orienta esta revisión. Dentro del PDF distingue "
+            "el valor de la partida y su unidad de los componentes de materiales, mano de obra y equipos.\n\n"
+            "Un componente o subtotal no equivale automáticamente al precio unitario de la partida."
+        ),
+    },
+    "Metrados": {
+        "terminos": ("metrado", "metrados"),
+        "texto": (
+            "Los metrados describen cantidades y unidades de las partidas. Busca metrado, "
+            "metrados o planilla de metrados en los títulos y revisa sus tablas.\n\n"
+            "En Ver, Referencias amplias permite revisar títulos con estas señales. "
+            "Un metrado no demuestra un precio unitario.\n\n"
+            "El metrado de la obra de referencia no es necesariamente el de tu proyecto; "
+            "para estimar debes ingresar la cantidad que corresponda a tu proyecto."
+        ),
+    },
+}
+
+
+def titulos_relacionados(tipo, documentos):
+    """Localiza palabras completas en títulos, sin alterar filtros ni descargar."""
+    import re
+    terminos = AYUDAS_DOCUMENTOS.get(tipo, {}).get("terminos", ())
+    coincidencias = []
+    for documento in documentos:
+        titulo = documento.get("documento") or documento.get("nombre") or ""
+        texto = " " + " ".join(re.findall(r"[a-z0-9]+", normalizar_filtro(titulo))) + " "
+        if any(" " + termino + " " in texto for termino in terminos):
+            coincidencias.append(titulo)
+    return coincidencias
+
+
+def texto_ayuda_documentos(tipo, documentos=None):
+    ayuda = AYUDAS_DOCUMENTOS.get(tipo)
+    if ayuda is None:
+        return "Elige Expediente técnico, Presupuesto, APU o Metrados."
+    texto = tipo + "\n\n" + ayuda["texto"]
+    if documentos is None:
+        texto += "\n\nAbre una ficha para localizar títulos relacionados en su lista de documentos."
+    else:
+        encontrados = titulos_relacionados(tipo, documentos)
+        texto += (f"\n\nEn esta ficha: {len(encontrados)} títulos relacionados "
+                  f"de {len(documentos)} documentos listados.")
+        for titulo in encontrados[:5]:
+            texto += "\n• " + (titulo if len(titulo) <= 110 else titulo[:107] + "...")
+        if len(encontrados) > 5:
+            texto += f"\nHay {len(encontrados) - 5} títulos relacionados más en la lista."
+        if encontrados:
+            texto += "\nElige Ver: Todos para acceder a la lista completa y seleccionar el documento."
+        else:
+            texto += "\nNo hay títulos relacionados; el contenido puede usar otros nombres. Revisa Ver: Todos."
+    texto += ("\n\nEsta ayuda usa solo los títulos de la ficha abierta, incluidos los ocultos "
+              "por el filtro. No busca en otras obras ni confirma el contenido del PDF.")
+    return texto
+
+
 class BotonAccion(ctk.CTkButton):
     def __init__(self, parent, *, fg_color, **kwargs):
         self.fondo_activo = fg_color
@@ -260,6 +343,21 @@ class PortalPanel(ctk.CTkFrame):
         self.recorrido = ctk.CTkLabel(controls, text='', anchor='w', justify='left',
                                      wraplength=900, text_color=SECUNDARIO)
         self.recorrido.grid(row=2, column=0, columnspan=5, sticky='ew', pady=(6, 0))
+        ayudas = ctk.CTkFrame(controls, fg_color='transparent')
+        ayudas.grid(row=3, column=0, columnspan=5, sticky='ew', pady=(4, 0))
+        ctk.CTkLabel(ayudas, text='Guía de documentos:').pack(side='left', padx=(0, 6))
+        for tipo in AYUDAS_DOCUMENTOS:
+            boton_ayuda = app.button(ayudas, tipo, lambda tipo=tipo: self.mostrar_ayuda_documentos(tipo))
+            boton_ayuda.configure(width=155 if tipo == 'Expediente técnico' else 110)
+            boton_ayuda.pack(side='left', padx=3)
+
+
+
+    def mostrar_ayuda_documentos(self, tipo):
+        if self.app.busy:
+            return
+        documentos = self.detail_data.get('documentos', []) if self.detail_data is not None else None
+        self.app.notice(texto_ayuda_documentos(tipo, documentos))
 
     def actualizar_acciones(self, _event=None):
         def estado(disponible):
