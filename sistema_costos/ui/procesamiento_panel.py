@@ -67,10 +67,13 @@ class ProcesamientoPanel(ctk.CTkFrame):
 
         app.inputs.append(self.automatico)
 
+        app.button(barra, "Volver al origen", self.volver_origen).pack(side="left", padx=4)
+        app.button(barra, "Ver estimación", self.ver_estimacion).pack(side="left", padx=4)
+
         self.resumen = ctk.CTkLabel(
             self,
             text="Cargue un PDF y pulse Procesar, o consulte sus resultados guardados.",
-            anchor="w",
+            anchor="w", justify="left", wraplength=900,
         )
         self.resumen.grid(
             row=1, column=0, sticky="ew", padx=5, pady=4
@@ -330,6 +333,82 @@ class ProcesamientoPanel(ctk.CTkFrame):
 
         self.actualizar()
 
+    def volver_origen(self):
+        if self.app.busy:
+            return
+        documento = self.actual
+        # En una vista global puede estar seleccionada una partida de otro PDF.
+        seleccion = self.resultados.selection()
+        fila = self.consulta.filas.get(seleccion[0]) if seleccion else None
+        if fila:
+            doc_id = fila.get("documento_id")
+            documento = next((d for d in self.filas if d["documento_id"] == doc_id), None)
+            if documento is None:
+                self.app.tabs.set("Guardados")
+                self.app.status.configure(text="Selecciona en Guardados el documento de la partida.")
+                return
+        elif self.ruta_pendiente:
+            documento = {"ruta_local": str(self.ruta_pendiente)}
+        elif self.ambito.get() == "Todos los documentos":
+            documento = None
+        self.app.volver_origen_documento(documento)
+
+    def ver_estimacion(self):
+        if self.app.busy:
+            return
+        estimador = self.app.estimacion_partidas
+        self.app.tabs.set("Estimador")
+        estimador.master.select(estimador)
+
+    def volver_a_partida(self, fila):
+        if self.app.busy:
+            return
+        self.app.tabs.set("Procesar PDFs")
+        if not fila:
+            return
+        self.ruta_pendiente = None
+        self.actual = None
+        self.tabla.selection_remove(*self.tabla.selection())
+        self.vista.set("Datos guardados")
+        self.ambito.set("Todos los documentos")
+        self.vaciar_filtros()
+        self.actualizar_resultados()
+        identificador = str(fila["id"])
+        if self.resultados.exists(identificador):
+            self.resultados.selection_set(identificador)
+            self.resultados.see(identificador)
+            self.resumir_resultado()
+        else:
+            self.app.notice("La partida ya no aparece entre los datos guardados. "
+                            "Revisa el documento antes de volver a usarla.")
+
+    def actualizar_recorrido(self):
+        if not hasattr(self, "resumen"):
+            return
+        seleccion = self.resultados.selection()
+        fila = self.consulta.filas.get(seleccion[0]) if seleccion else None
+        if self.ruta_pendiente:
+            texto = (f"Paso 2 · PDF cargado: {self.ruta_pendiente.name}"
+                     "\nSiguiente: pulsa Procesar para consultar sus hallazgos.")
+        elif fila:
+            obra = fila.get("obra") or fila.get("obra_clave") or "Sin registrar"
+            fuente = fila.get("fuente") or "Sin registrar"
+            texto = (f"Paso 2 · Fuente: {fuente} · Obra / referencia: {obra}"
+                     f"\nPartida: {fila.get('descripcion') or 'Sin descripción'}"
+                     f" · Página: {fila.get('pagina') or 'Sin registrar'}")
+            if self.consulta.guardadas:
+                texto += "\nSiguiente: coteja el PDF y envía una partida apta al estimador."
+            else:
+                texto += "\nSiguiente: marca y guarda los hallazgos; luego consulta Datos guardados."
+        elif self.actual and self.ambito.get() == "Documento seleccionado":
+            texto = (f"Paso 2 · Documento: {self.actual['nombre']} · "
+                     f"Fuente: {self.actual.get('fuente') or 'Sin registrar'}"
+                     "\nSiguiente: revisa los hallazgos o consulta Datos guardados.")
+        else:
+            texto = (f"Paso 2 · {self.ambito.get()} · {self.vista.get()}"
+                     "\nSelecciona un documento o una partida, o carga un PDF para continuar.")
+        self.resumen.configure(text=texto)
+
     def alternar_documentos(self):
         if self.documentos_frame.winfo_ismapped():
             self.documentos_frame.grid_remove()
@@ -428,6 +507,7 @@ class ProcesamientoPanel(ctk.CTkFrame):
             )
 
     def procesar_descarga(self, payload):
+        self.app.recordar_origen_documento(payload)
         ruta = Path(payload["descarga"]["ruta_local"])
         if ruta.suffix.lower() not in (".pdf", ".zip", ".rar"):
             return self.app.notice("La descarga se conservó. Se admiten PDF, ZIP y RAR.")
@@ -642,6 +722,7 @@ class ProcesamientoPanel(ctk.CTkFrame):
         self.boton_estimar.configure(state=estado(puede_estimar))
         self.ayuda_acciones.configure(text=ayuda)
         self.actualizar_detalle()
+        self.actualizar_recorrido()
 
     def contar(self):
         self.actualizar_acciones()
@@ -796,13 +877,13 @@ class ProcesamientoPanel(ctk.CTkFrame):
             self.app.notice(str(error))
 
     def resumir_resultado(self, _evento=None):
+        if (self.ambito.get() == "Todos los documentos"
+                and self.resultados.selection()):
+            # Una partida global no debe heredar el PDF elegido anteriormente.
+            self.actual = None
+            self.ruta_pendiente = None
+            self.tabla.selection_remove(*self.tabla.selection())
         self.actualizar_acciones()
-        seleccion = self.resultados.selection()
-        fila = self.consulta.filas.get(seleccion[0]) if seleccion else None
-        if fila:
-            fuente = fila.get("fuente") or "Fuente no registrada"
-            obra = fila.get("obra") or fila.get("obra_clave") or "Obra no registrada"
-            self.resumen.configure(text=f"{fuente} · {obra} · Página {fila['pagina']}")
 
     def revisar(self):
         self.actualizar_resultados()

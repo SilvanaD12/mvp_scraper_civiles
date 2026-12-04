@@ -180,6 +180,9 @@ class PortalPanel(ctk.CTkFrame):
         bottom.grid(row=6, column=0, sticky='ew', pady=4)
         self.descargar = app.button(bottom, 'Descargar documento', self.download, variante='principal')
         self.descargar.pack(side='left', padx=(0, 8))
+        self.continuar = app.button(bottom, 'Descargar y procesar',
+                                    lambda: self.download(procesar=True), variante='principal')
+        self.continuar.pack(side='left', padx=4)
         self.exportar = app.button(bottom, 'Exportar ficha JSON', self.export)
         self.exportar.pack(side='left', padx=4)
         self.solo_costos = ctk.CTkCheckBox(bottom, text='Solo títulos de costos', command=self.filtrar_documentos)
@@ -189,6 +192,9 @@ class PortalPanel(ctk.CTkFrame):
                                               text_color=SECUNDARIO)
         self.documentos_estado.pack(side='right', padx=8)
         self.documents.bind('<<TreeviewSelect>>', self.actualizar_acciones)
+        self.recorrido = ctk.CTkLabel(controls, text='', anchor='w', justify='left',
+                                     wraplength=900, text_color=SECUNDARIO)
+        self.recorrido.grid(row=2, column=0, columnspan=5, sticky='ew', pady=(6, 0))
 
     def actualizar_acciones(self, _event=None):
         def estado(disponible):
@@ -206,6 +212,32 @@ class PortalPanel(ctk.CTkFrame):
             self.siguiente.configure(state=estado(pagina * 20 < datos.get('total', 0)))
         else:
             self.piloto.configure(state=estado(sum(r.get('nomenclatura') == PILOT for r in registros) == 1))
+
+        if hasattr(self, 'continuar'):
+            self.continuar.configure(state=estado(self.documents.selection() and self.detail_data))
+        self.actualizar_recorrido()
+
+    def actualizar_recorrido(self):
+        if not hasattr(self, 'recorrido'):
+            return
+        if not self.detail_data:
+            texto = 'Paso 1 · Busca y abre una obra o procedimiento para consultar sus documentos.'
+        else:
+            detalle = self.detail_data
+            obra = detalle.get('obra', {})
+            procedimiento = detalle.get('procedimiento', {})
+            referencia = (obra.get('nombre') or procedimiento.get('nomenclatura')
+                          or detalle.get('asunto') or 'Sin referencia registrada')
+            seleccion = self.documents.selection()
+            documento = (self.visible_docs[int(seleccion[0])]
+                         if seleccion and int(seleccion[0]) < len(self.visible_docs) else None)
+            texto = f'Paso 1 · {self.source} · Referencia: {referencia[:160]}'
+            if documento:
+                nombre = documento.get('documento') or documento.get('nombre') or 'Sin nombre'
+                texto += f'\nDocumento seleccionado: {nombre[:120]}. Siguiente: Descargar y procesar.'
+            else:
+                texto += '\nSiguiente: selecciona un documento y pulsa Descargar y procesar.'
+        self.recorrido.configure(text=texto)
 
     def search(self):
         if self.app.busy:
@@ -355,13 +387,14 @@ class PortalPanel(ctk.CTkFrame):
         self.documentos_estado.configure(text=mensaje)
         self.actualizar_acciones()
 
-    def download(self):
+    def download(self, procesar=False):
         selected = self.documents.selection()
         if not selected or self.detail_data is None:
             return self.app.notice('Seleccione un documento de la ficha.')
         detail = self.detail_data
         doc = self.visible_docs[int(selected[0])]
-        self.app.run_task('Descargando y registrando procedencia…', lambda: self.app.service.download(detail, doc), self.app.download_complete)
+        self.app.run_task('Descargando y registrando procedencia…', lambda: self.app.service.download(detail, doc),
+                          lambda data: self.app.download_complete(data, procesar=procesar))
 
     def export(self):
         if self.detail_data is None:
@@ -385,6 +418,7 @@ class ReferencesApp(ctk.CTk):
         self.events = queue.Queue()
         self.busy = False
         self.last_download = None
+        self.origenes_documento = {}
         self.title('Ceniteg | Referencias de obras civiles')
         self.geometry('1200x850')
         self.minsize(1050, 750)
@@ -627,11 +661,48 @@ class ReferencesApp(ctk.CTk):
         self.actualizar_acciones_historial()
         self.processing.actualizar_acciones()
 
-    def download_complete(self, data):
+    def recordar_origen_documento(self, data):
+        ruta = data.get('descarga', {}).get('ruta_local')
+        if ruta and data.get('referencia'):
+            self.origenes_documento[str(Path(ruta).resolve())] = data
+
+    def volver_origen_documento(self, documento):
+        if self.busy:
+            return
+        data = None
+        for clave in ('ruta_local', 'archivo_origen'):
+            ruta = documento.get(clave) if documento else None
+            if ruta:
+                data = self.origenes_documento.get(str(Path(ruta).resolve()))
+                if data:
+                    break
+        if not data:
+            self.tabs.set('Guardados')
+            self.status.configure(text='No hay una ficha de origen disponible para este documento. '
+                                  'Selecciona su registro en Guardados.', text_color=SECUNDARIO)
+            return
+        fuente = data.get('fuente')
+        if fuente not in self.panels:
+            return self.notice('La fuente del documento no tiene una pantalla de consulta.')
+        panel = self.panels[fuente]
+        # Una ficha recuperada no debe quedar bajo el resumen de otra búsqueda.
+        panel.clear_search()
+        panel.show_detail(data['referencia'], saved=True)
+        esperado = data.get('documento', {})
+        for index, doc in enumerate(panel.visible_docs):
+            if doc == esperado:
+                panel.documents.selection_set(str(index))
+                panel.documents.see(str(index))
+                break
+        panel.actualizar_acciones()
+        self.tabs.set(fuente)
+
+    def download_complete(self, data, procesar=False):
         info = data['descarga']
         self.last_download = Path(info['ruta_local'])
+        self.recordar_origen_documento(data)
         self.status.configure(text_color=DISPONIBLE, text=f"Descargado: {info['documento']} · {info['tamanio_bytes']:,} bytes. Archivo, procedencia y huella SHA-256 guardados.")
-        if self.processing.automatico.get():
+        if procesar or self.processing.automatico.get():
             self.processing.procesar_descarga(data)
 
     def open_last_download(self):
