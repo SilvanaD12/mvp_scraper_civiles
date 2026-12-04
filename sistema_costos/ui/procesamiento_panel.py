@@ -18,6 +18,7 @@ from ..services.consulta_resultados import ConsultaResultados
 from costeo_mvp.partidas import precio_partida
 
 from .tema import BORDE, DISPONIBLE, PANEL, SECUNDARIO, SUPERFICIE, TEXTO
+from .detalle_partida import texto_detalle_partida
 
 
 def dato_biblioteca(valor):
@@ -375,7 +376,7 @@ class ProcesamientoPanel(ctk.CTkScrollableFrame):
 
         ctk.CTkLabel(
             self.detalle_frame,
-            text="Detalle de la partida",
+            text="Detalle y evidencia de la partida",
             text_color=TEXTO,
             anchor="w",
             font=ctk.CTkFont(weight="bold"),
@@ -393,7 +394,7 @@ class ProcesamientoPanel(ctk.CTkScrollableFrame):
 
         self.detalle_texto = ctk.CTkTextbox(
             self.detalle_frame,
-            height=120,
+            height=220,
             wrap="word",
             fg_color=PANEL,
             text_color=TEXTO,
@@ -937,26 +938,12 @@ class ProcesamientoPanel(ctk.CTkScrollableFrame):
         referencia = self.revision.describir_fuente(fila) if fila else None
 
         if fila and referencia:
-            descripcion = fila.get("descripcion") or "Sin descripción"
-            unidad = fila.get("unidad") or "Sin registrar"
-            precio = fila.get("precio_unitario_texto") or "Sin extraer"
-            moneda = fila.get("moneda") or "Sin registrar"
-            documento = referencia.documento or "Sin registrar"
-            pagina = referencia.pagina or "Sin registrar"
-            fuente = fila.get("fuente") or "Sin registrar"
-
-            texto = (
-                f"{descripcion}\n\n"
-                f"Precio unitario: {precio}    Moneda: {moneda}    Unidad: {unidad}\n"
-                f"Documento: {documento}\n"
-                f"Página de referencia: {pagina}    Fuente: {fuente}"
-            )
-            if referencia.aviso:
-                texto += f"\n{referencia.aviso}"
+            texto = texto_detalle_partida(fila, referencia)
 
         self.detalle_texto.configure(state="normal")
         self.detalle_texto.delete("1.0", "end")
         self.detalle_texto.insert("1.0", texto)
+        self.detalle_texto.yview_moveto(0)
         self.detalle_texto.configure(state="disabled")
 
         disponible = referencia is not None and referencia.disponible and not self.app.busy
