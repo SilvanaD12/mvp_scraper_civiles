@@ -71,13 +71,22 @@ class EstimacionPartidas(ttk.Frame):
         )
         frame.pack(fill="both", expand=True)
 
+        acciones = ttk.Frame(self)
+        acciones.pack(fill="x", pady=6)
+        self.boton_editar = ttk.Button(
+            acciones,
+            text="Editar metrado",
+            command=self.editar_metrado,
+            state="disabled",
+        )
+        self.boton_editar.pack(side="left", padx=(0, 8))
         self.boton_quitar = ttk.Button(
-            self,
+            acciones,
             text="Quitar partida",
             command=self.quitar,
             state="disabled",
         )
-        self.boton_quitar.pack(anchor="w", pady=6)
+        self.boton_quitar.pack(side="left")
         self.tabla.bind("<<TreeviewSelect>>", self.actualizar_acciones)
 
         self.total = ttk.Label(
@@ -137,7 +146,7 @@ class EstimacionPartidas(ttk.Frame):
             fila = {**fila, "id": seleccion[0]}
         self.app.processing.volver_a_partida(fila)
 
-    def agregar(self, fila):
+    def agregar(self, fila, *, editar=False):
         try:
             precio = precio_partida(fila)
         except ValueError as error:
@@ -152,6 +161,7 @@ class EstimacionPartidas(ttk.Frame):
             fila,
             precio,
             metrado_inicial=metrado_inicial,
+            editar=editar,
         )
         self.app.wait_window(dialogo)
 
@@ -166,10 +176,23 @@ class EstimacionPartidas(ttk.Frame):
         return True
 
     def actualizar_acciones(self, _event=None):
+        seleccion = self.tabla.selection()
+        editable = bool(seleccion and seleccion[0] in self.partidas and not self.app.busy)
+        self.boton_editar.configure(state="normal" if editable else "disabled")
         self.boton_quitar.configure(
             state="normal" if self.tabla.selection() else "disabled",
         )
         self.actualizar_detalle()
+
+    def editar_metrado(self):
+        if self.app.busy:
+            return False
+        seleccion = self.tabla.selection()
+        fila = self.partidas.get(seleccion[0]) if seleccion else None
+        if fila is None:
+            self.app.notice("Selecciona una partida para editar su metrado.")
+            return False
+        return self.agregar({**fila, "id": seleccion[0]}, editar=True)
 
     def quitar(self):
         seleccion = self.tabla.selection()
