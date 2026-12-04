@@ -87,6 +87,13 @@ class EstimacionPartidas(ttk.Frame):
             state="disabled",
         )
         self.boton_quitar.pack(side="left")
+        self.boton_exportar = ttk.Button(
+            acciones,
+            text="Exportar CSV",
+            command=self.exportar_csv,
+            state="disabled",
+        )
+        self.boton_exportar.pack(side="left", padx=(8, 0))
         self.tabla.bind("<<TreeviewSelect>>", self.actualizar_acciones)
 
         self.total = ttk.Label(
@@ -179,6 +186,9 @@ class EstimacionPartidas(ttk.Frame):
         seleccion = self.tabla.selection()
         editable = bool(seleccion and seleccion[0] in self.partidas and not self.app.busy)
         self.boton_editar.configure(state="normal" if editable else "disabled")
+        self.boton_exportar.configure(
+            state="normal" if self.partidas and not self.app.busy else "disabled",
+        )
         self.boton_quitar.configure(
             state="normal" if self.tabla.selection() else "disabled",
         )
@@ -199,6 +209,16 @@ class EstimacionPartidas(ttk.Frame):
         if seleccion:
             self.partidas.pop(seleccion[0], None)
             self.actualizar()
+
+    def exportar_csv(self):
+        """Punto de conexión para exportar self.partidas.values() desde el backend."""
+        if self.app.busy:
+            return False
+        if not self.partidas:
+            self.app.notice("Agrega al menos una partida antes de exportar.")
+            return False
+        self.app.notice("La exportación CSV aún no está disponible.")
+        return False
 
     def actualizar(self):
         self.tabla.delete(*self.tabla.get_children())
