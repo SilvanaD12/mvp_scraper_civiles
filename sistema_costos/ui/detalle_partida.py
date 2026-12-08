@@ -1,6 +1,9 @@
 """Presentación de datos de una partida; no extrae ni modifica información."""
 
 
+from sistema_costos.ui.tipos_monto import ETIQUETAS_TIPO, TIPOS_GENERALES, importes_visibles, aviso_tipo_monto
+
+
 def dato_detalle(valor, ausente="Sin registrar"):
     if valor is None:
         return ausente
@@ -9,14 +12,7 @@ def dato_detalle(valor, ausente="Sin registrar"):
 
 
 def texto_detalle_partida(fila, referencia=None, *, estimacion=False):
-    tipos = {
-        "precio_unitario": "Precio unitario",
-        "costo_directo": "Costo directo",
-        "presupuesto_total": "Presupuesto total",
-        "presupuesto_contractual": "Presupuesto contractual",
-        "inversion_total": "Inversión total",
-        "valor_referencial": "Valor referencial",
-    }
+    tipos = ETIQUETAS_TIPO
     unidad = dato_detalle(fila.get("unidad"))
     moneda = dato_detalle(fila.get("moneda"))
     documento = getattr(referencia, "documento", None) or fila.get("documento_nombre")
@@ -40,13 +36,14 @@ def texto_detalle_partida(fila, referencia=None, *, estimacion=False):
         )
 
     tipo = fila.get("tipo_monto")
+    precio_visible, importe_visible = importes_visibles(fila)
     datos = [
         "Datos de la referencia",
         f"Tipo de valor: {tipos.get(tipo, dato_detalle(tipo))}",
         f"Unidad registrada: {unidad} · Moneda registrada: {moneda}",
-        f"Precio unitario original: {dato_detalle(fila.get('precio_unitario_texto'))}",
+        f"Precio unitario original: {dato_detalle(precio_visible)}",
     ]
-    monto = fila.get("monto_texto")
+    monto = importe_visible if tipo in TIPOS_GENERALES else fila.get("monto_texto")
     if monto is not None and str(monto).strip():
         duplicado = (
             tipo == "precio_unitario"
@@ -82,5 +79,6 @@ def texto_detalle_partida(fila, referencia=None, *, estimacion=False):
         "Evidencia extraída del PDF\n"
         + dato_detalle(fila.get("texto_evidencia"), "Sin evidencia registrada")
     )
+    bloques.append(aviso_tipo_monto(fila))
     bloques.append("Coteja la fila y sus encabezados en el PDF antes de usar el valor.")
     return "\n\n".join(bloques)

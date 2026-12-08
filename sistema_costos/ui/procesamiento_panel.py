@@ -19,6 +19,7 @@ from costeo_mvp.partidas import precio_partida
 
 from .tema import BORDE, DISPONIBLE, PANEL, SECUNDARIO, SUPERFICIE, TEXTO
 from .detalle_partida import texto_detalle_partida
+from .tipos_monto import etiqueta_tipo_monto, importes_visibles, aviso_tipo_monto
 
 
 def dato_biblioteca(valor):
@@ -306,9 +307,10 @@ class ProcesamientoPanel(ctk.CTkScrollableFrame):
             [
                 ("elegir", "Elegir", 70),
                 ("descripcion", "Descripción", 380),
+                ("tipo_monto", "Tipo de valor", 180),
                 ("unidad", "Unidad", 70),
                 ("precio", "Precio unitario", 130),
-                ("monto", "Monto general", 130),
+                ("monto", "Importe registrado", 140),
                 ("moneda", "Moneda", 80),
                 ("fuente", "Fuente", 100),
                 ("obra", "Obra / referencia", 240),
@@ -363,7 +365,10 @@ class ProcesamientoPanel(ctk.CTkScrollableFrame):
             row=6, column=0, sticky="ew", padx=5, pady=3
         )
 
-        self.ayuda_acciones = ctk.CTkLabel(self, text="", text_color=SECUNDARIO, anchor="w")
+        self.ayuda_acciones = ctk.CTkLabel(
+            self, text="", text_color=SECUNDARIO, anchor="w",
+            justify="left", wraplength=1000,
+        )
         self.ayuda_acciones.grid(row=7, column=0, sticky="ew", padx=5)
 
         self.detalle_frame = ctk.CTkFrame(
@@ -733,6 +738,7 @@ class ProcesamientoPanel(ctk.CTkScrollableFrame):
         self.estado_vacio.place_forget()
 
         for fila in filas:
+            precio, importe = importes_visibles(fila)
             self.resultados.insert(
                 "",
                 "end",
@@ -740,9 +746,10 @@ class ProcesamientoPanel(ctk.CTkScrollableFrame):
                 values=(
                     "Guardado" if self.consulta.guardadas else "☐",
                     fila["descripcion"],
+                    etiqueta_tipo_monto(fila),
                     fila.get("unidad") or "Sin extraer",
-                    fila.get("precio_unitario_texto") or "",
-                    (fila.get("monto_texto") or "") if not fila.get("precio_unitario_texto") else "",
+                    precio,
+                    importe,
                     fila.get("moneda") or "Sin registrar",
                     fila.get("fuente") or "Sin registrar",
                     fila.get("obra")
@@ -827,6 +834,10 @@ class ProcesamientoPanel(ctk.CTkScrollableFrame):
                     ayuda = "Partida seleccionada. Pulsa Enviar al estimador."
         elif pendientes and hay_filas and not marcados:
             ayuda = "Marca las filas que quieres guardar en la columna Elegir."
+
+        if fila:
+            aviso = aviso_tipo_monto(fila)
+            ayuda = f"{aviso} {ayuda}".strip()
 
         self.boton_estimar.configure(state=estado(puede_estimar))
         self.ayuda_acciones.configure(text=ayuda)
