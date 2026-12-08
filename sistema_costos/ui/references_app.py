@@ -20,6 +20,9 @@ from .tema import (
     SUPERFICIE, TEXTO, TEXTO_DESHABILITADO, aplicar_tema, estilo_texto,
 )
 
+from .dialogo_error import DialogoError
+from .errores_recuperables import presentar_error
+
 PILOT = 'AS-SM-16-2023-OEC/PERPG-GRMOQ-1'
 
 
@@ -617,6 +620,8 @@ class ReferencesApp(ctk.CTk):
         self.buttons, self.inputs = [], []
         self.events = queue.Queue()
         self.busy = False
+        self._ultimo_error = None
+        self._tarea_etiqueta = None
         self.last_download = None
         self.origenes_documento = {}
         self.title('Ceniteg | Referencias de obras civiles')
@@ -662,11 +667,16 @@ class ReferencesApp(ctk.CTk):
         footer = ctk.CTkFrame(self, fg_color='transparent')
         footer.grid(row=3, column=0, sticky='ew', padx=22, pady=(0, 14))
         footer.grid_columnconfigure(0, weight=1)
-        self.status = ctk.CTkLabel(footer, text='Listo', anchor='w', wraplength=760, text_color=SECUNDARIO)
+        self.status = ctk.CTkLabel(footer, text='Listo', anchor='w', wraplength=600, text_color=SECUNDARIO)
         self.status.grid(row=0, column=0, sticky='w')
         self.button(footer, 'Abrir última descarga', self.open_last_download).grid(row=0, column=1, padx=5)
+        self.boton_ultimo_error = self.button(
+            footer, 'Ver último error', self.ver_ultimo_error, registrar=False,
+        )
+        self.boton_ultimo_error.grid(row=0, column=2, padx=5)
+        self.boton_ultimo_error.configure(state='disabled')
         self.progress = ctk.CTkProgressBar(footer, mode='indeterminate', height=4, fg_color=BORDE, progress_color=ACENTO)
-        self.progress.grid(row=1, column=0, columnspan=2, sticky='ew', pady=(4, 0))
+        self.progress.grid(row=1, column=0, columnspan=3, sticky='ew', pady=(4, 0))
         self.progress.grid_remove()
         self.refresh_history()
         self.actualizar_acciones()
@@ -816,6 +826,7 @@ class ReferencesApp(ctk.CTk):
         if self.busy:
             return
         self.busy = True
+        self._tarea_etiqueta = label
         for widget in self.buttons + self.inputs:
             widget.configure(state='disabled')
         self.status.configure(text=label, text_color=ACENTO)
@@ -828,7 +839,7 @@ class ReferencesApp(ctk.CTk):
                 self.events.put((True, job(), complete))
             except Exception as error:
                 logging.exception('Fallo en consulta de referencias')
-                self.events.put((False, str(error), complete))
+                self.events.put((False, error, complete))
         threading.Thread(target=work, daemon=True).start()
 
     def _poll(self):
@@ -837,6 +848,8 @@ class ReferencesApp(ctk.CTk):
         except queue.Empty:
             pass
         else:
+            operacion = getattr(self, '_tarea_etiqueta', None)
+            self._tarea_etiqueta = None
             self.busy = False
             self.progress.stop()
             self.progress.grid_remove()
@@ -847,10 +860,10 @@ class ReferencesApp(ctk.CTk):
                     complete(result)
                     self.refresh_history()
                 else:
-                    self.show_error(result)
+                    self.show_error(result, operacion=operacion)
             except Exception as error:
                 logging.exception('Fallo mostrando el resultado')
-                self.show_error(error)
+                self.show_error(error, operacion=operacion, fase='presentacion')
             finally:
                 self.actualizar_acciones()
         self.after(100, self._poll)
@@ -913,17 +926,40 @@ class ReferencesApp(ctk.CTk):
     def open_path(self, path):
         try:
             if not Path(path).exists():
-                raise ValueError('El archivo ya no está en la ubicación guardada.')
+                raise FileNotFoundError(f'El archivo ya no está en la ubicación guardada: {path}')
             os.startfile(str(path))
-        except (OSError, ValueError) as error:
-            self.show_error(error)
+        except (OSError, ValueError, TypeError) as error:
+            self.show_error(error, operacion='Abrir archivo o carpeta')
 
     def notice(self, text):
         messagebox.showinfo('Referencias civiles', text, parent=self)
 
-    def show_error(self, error):
-        self.status.configure(text=f'No se pudo completar: {str(error)[:220]}', text_color=ERROR)
-        messagebox.showerror('No se pudo completar la operación', str(error)[:650], parent=self)
+    def show_error(self, error, *, operacion=None, fase='ejecucion'):
+        self._ultimo_error = presentar_error(error, operacion=operacion, fase=fase)
+        self.status.configure(text=self._ultimo_error['titulo'] + '. Consulta Ver último error.', text_color=ERROR)
+        self.boton_ultimo_error.configure(state='normal')
+        self.ver_ultimo_error()
+
+    def ver_ultimo_error(self):
+        informacion = getattr(self, '_ultimo_error', None)
+        if informacion is None:
+            return
+        dialogo = DialogoError(self, dict(informacion))
+        self.wait_window(dialogo)
+
+    def ir_a_recuperacion(self, destino):
+        if self.busy:
+            return
+        if destino == 'Guardados':
+            self.tabs.set('Guardados')
+        elif destino == 'Biblioteca':
+            self.tabs.set('Procesar PDFs')
+            self.processing.documentos_frame.grid()
+            self.processing.boton_documentos.configure(text='Ocultar biblioteca')
+        else:
+            return
+        self.status.configure(text='Revisa los registros disponibles antes de repetir la operación.',
+                              text_color=SECUNDARIO)
 
     def _close(self):
         if self.busy:
