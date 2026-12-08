@@ -8,6 +8,7 @@ import unittest
 from unittest.mock import Mock
 
 from costeo_mvp.partidas import precio_partida
+from sistema_costos.ui.revision_partida import etiqueta_revision, texto_revision_partida
 
 
 RAIZ = Path(__file__).resolve().parents[1]
@@ -100,6 +101,8 @@ class PantallaTiposTest(unittest.TestCase):
             etiqueta_tipo_monto=MOD.etiqueta_tipo_monto,
             importes_visibles=MOD.importes_visibles,
             aviso_tipo_monto=MOD.aviso_tipo_monto,
+            etiqueta_revision=etiqueta_revision,
+            texto_revision_partida=texto_revision_partida,
         )
         p = object.__new__(clase)
         dato = fila() if dato is None else dato
