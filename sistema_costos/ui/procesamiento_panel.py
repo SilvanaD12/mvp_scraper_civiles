@@ -47,6 +47,16 @@ def valores_documento(fila):
     )
 
 
+def texto_resultado_procesamiento(resultado):
+    if resultado.get("desde_cache"):
+        origen = "Recuperado del guardado, sin repetir la extracción"
+    elif resultado.get("ocr_incompleto"):
+        origen = "Lectura incompleta del PDF"
+    else:
+        origen = "Nueva lectura del PDF"
+    return f"{origen}: {resultado['nombre']} · {resultado['candidatos']} hallazgos."
+
+
 class ProcesamientoPanel(ctk.CTkScrollableFrame):
     def __init__(self, parent, app):
         super().__init__(
@@ -149,11 +159,29 @@ class ProcesamientoPanel(ctk.CTkScrollableFrame):
         )
         frame.grid(row=2, column=0, sticky="ew", padx=6, pady=4)
         self.tabla.bind("<<TreeviewSelect>>", self.seleccionar)
+        acciones_documento = ctk.CTkFrame(self.documentos_frame, fg_color="transparent")
+        acciones_documento.grid(row=3, column=0, sticky="ew", padx=6, pady=4)
+        self.boton_ver_resultados = app.button(
+            acciones_documento, "Ver resultados guardados", self.ver_resultados,
+            registrar=False,
+        )
+        self.boton_ver_resultados.pack(side="left", padx=4)
+        self.boton_reprocesar = app.button(
+            acciones_documento, "Reprocesar PDF", self.reprocesar,
+            registrar=False,
+        )
+        self.boton_reprocesar.pack(side="left", padx=4)
+        ctk.CTkLabel(
+            self.documentos_frame,
+            text=("Ver resultados consulta lo guardado. Reprocesar vuelve a leer "
+                  "el PDF y puede tardar si requiere OCR."),
+            anchor="w", justify="left", wraplength=1000, text_color=SECUNDARIO,
+        ).grid(row=4, column=0, sticky="ew", padx=6, pady=2)
         self.biblioteca_estado = ctk.CTkLabel(
             self.documentos_frame, text="", anchor="w", justify="left",
             wraplength=1100, text_color=SECUNDARIO,
         )
-        self.biblioteca_estado.grid(row=3, column=0, sticky="ew", padx=6, pady=(0, 6))
+        self.biblioteca_estado.grid(row=5, column=0, sticky="ew", padx=6, pady=(0, 6))
         self.documentos_frame.grid_remove()
 
         bloque_filtros = ctk.CTkFrame(
@@ -508,12 +536,43 @@ class ProcesamientoPanel(ctk.CTkScrollableFrame):
                       f"Obra / referencia: {obra} · Ubicación: {lugar} · Fecha: {fecha}"
                       f" · Estado: {estado} · Hallazgos: {cantidad} · Fuente: {fuente}")
         elif self.filas:
-            texto += " Selecciona uno para consultar sus hallazgos o abrir el PDF."
+            texto += " Selecciona uno y pulsa Ver resultados guardados, o abre su PDF."
         else:
             texto += " Carga un PDF para incorporarlo a la biblioteca."
         self.biblioteca_estado.configure(text=texto)
         disponible = bool(self.actual and self.actual.get("ruta_local") and not self.app.busy)
         self.boton_pdf_documento.configure(state="normal" if disponible else "disabled")
+        self.actualizar_acciones_documento()
+
+    def actualizar_acciones_documento(self):
+        # Los eventos de selección pueden llegar mientras se construye la biblioteca.
+        disponible = bool(self.actual and not self.app.busy)
+        for nombre, habilitado in (
+            ("boton_ver_resultados", disponible),
+            ("boton_reprocesar", disponible and bool(self.actual.get("ruta_local"))),
+        ):
+            boton = getattr(self, nombre, None)
+            if boton is not None:
+                boton.configure(state="normal" if habilitado else "disabled")
+
+    def ver_resultados(self):
+        if self.app.busy:
+            return
+        if not self.actual:
+            self.app.notice("Selecciona un documento de la biblioteca para consultar sus resultados guardados.")
+            return
+        self.ruta_pendiente = None
+        self.ambito.set("Documento seleccionado")
+        self.vaciar_filtros()
+        self.actualizar()
+        if not self.actual:
+            self.app.notice("El documento ya no está en la biblioteca. Selecciona otro documento.")
+            return
+        self.app.status.configure(
+            text_color=DISPONIBLE,
+            text=(f"Resultados guardados: {self.actual['nombre']} · "
+                  f"{self.actual['candidatos']} hallazgos. No se volvió a procesar el PDF."),
+        )
 
     def abrir_pdf_documento(self):
         if self.app.busy:
@@ -576,6 +635,11 @@ class ProcesamientoPanel(ctk.CTkScrollableFrame):
         )
 
     def procesar(self, *, reprocesar=False):
+        if self.app.busy:
+            return
+        if self.actual and not self.ruta_pendiente and not reprocesar:
+            self.ver_resultados()
+            return
         if self.ruta_pendiente:
             ruta = self.ruta_pendiente
             obra = self.referencia.get().strip() or None
@@ -588,8 +652,11 @@ class ProcesamientoPanel(ctk.CTkScrollableFrame):
             )
         elif self.actual:
             fila = dict(self.actual)
+            if not fila.get("ruta_local"):
+                self.app.notice("El documento no tiene una ruta de PDF registrada. Puedes consultar sus resultados guardados.")
+                return
             self.app.run_task(
-                "Procesando documento…",
+                "Reprocesando PDF: nueva lectura del documento…",
                 lambda: self.service.procesar(
                     fila["ruta_local"],
                     nombre=fila["nombre"],
@@ -621,6 +688,11 @@ class ProcesamientoPanel(ctk.CTkScrollableFrame):
         )
 
     def reprocesar(self):
+        if self.app.busy:
+            return
+        if not self.actual or self.ruta_pendiente:
+            self.app.notice("Selecciona un documento de la biblioteca para reprocesar su PDF. Para una carga nueva, pulsa Procesar.")
+            return
         self.procesar(reprocesar=True)
 
     def vaciar_filtros(self):
@@ -658,10 +730,8 @@ class ProcesamientoPanel(ctk.CTkScrollableFrame):
                 self.app.notice("El archivo se procesó con avisos:\n" + "\n".join(lote["avisos"][:5]))
             return
         self.app.status.configure(
-            text_color=DISPONIBLE, text=(
-                f"{'Recuperado del guardado' if resultado.get('desde_cache') else 'Procesado'}: {resultado['nombre']} · "
-                f"{resultado['candidatos']} hallazgos."
-            )
+            text_color=DISPONIBLE,
+            text=texto_resultado_procesamiento(resultado),
         )
 
     def seleccionar(self, _evento=None):
@@ -813,7 +883,7 @@ class ProcesamientoPanel(ctk.CTkScrollableFrame):
         def estado(disponible):
             return "normal" if disponible and not ocupado else "disabled"
 
-        self.boton_procesar.configure(state=estado(self.ruta_pendiente or self.actual))
+        self.boton_procesar.configure(state=estado(bool(self.ruta_pendiente)))
         self.boton_todos.configure(state=estado(pendientes and hay_filas))
         self.boton_guardar.configure(state=estado(pendientes and marcados))
         self.boton_cancelar.configure(state=estado(pendientes and marcados))
