@@ -1,9 +1,11 @@
 """Consulta de resultados y reprocesamiento explícito sin iniciar Tk ni OCR."""
 import ast
 from pathlib import Path
+from queue import Empty, Queue
+from sistema_costos.ui.progreso_pdf import EstadoProgresoPDF
 from types import SimpleNamespace
 import unittest
-from unittest.mock import Mock
+from unittest.mock import ANY, Mock
 
 from test_frontend_biblioteca_documentos import Tabla, documento
 import test_frontend_tipos_monto as tipos_test
@@ -17,7 +19,7 @@ for nodo in arbol.body:
     elif isinstance(nodo, ast.ClassDef) and nodo.name == 'ProcesamientoPanel':
         nodo.bases = [ast.Name(id='object', ctx=ast.Load())]
         nodos.append(nodo)
-entorno = {'Path': Path, 'DISPONIBLE': 'verde'}
+entorno = {'Path': Path, 'DISPONIBLE': 'verde', 'Queue': Queue, 'Empty': Empty, 'EstadoProgresoPDF': EstadoProgresoPDF}
 exec(compile(ast.fix_missing_locations(ast.Module(body=nodos, type_ignores=[])), str(RUTA), 'exec'), entorno)
 
 
@@ -36,6 +38,8 @@ class ConsultaReprocesamientoTest(unittest.TestCase):
         p.boton_ver_resultados, p.boton_reprocesar = Mock(), Mock()
         p.vaciar_filtros, p.actualizar_resultados = Mock(), Mock()
         p.mensaje = Mock()
+        p.after = Mock()
+        p.progreso_texto, p.progreso_barra = Mock(), Mock()
 
     def test_consultar_no_extrae_aunque_pdf_no_exista_y_haya_cero_hallazgos(self):
         p = self.p
@@ -84,7 +88,7 @@ class ConsultaReprocesamientoTest(unittest.TestCase):
         p.procesar()
         _, trabajo, _ = p.app.run_task.call_args.args
         trabajo()
-        p.service.procesar.assert_called_once_with(Path('/nuevos/costos.pdf'), obra_clave='Obra manual', reprocesar=False)
+        p.service.procesar.assert_called_once_with(Path('/nuevos/costos.pdf'), obra_clave='Obra manual', reprocesar=False, progreso=ANY)
 
     def test_reprocesar_es_explicito_y_conserva_metadatos_del_documento(self):
         p = self.p
@@ -96,7 +100,7 @@ class ConsultaReprocesamientoTest(unittest.TestCase):
         p.service.procesar.assert_called_once_with(
             p.actual['ruta_local'], nombre=p.actual['nombre'], fuente=p.actual['fuente'],
             obra_clave='Obra 1', contexto=p.actual['contexto'], archivo_origen='/a.zip',
-            miembro_archivo='p.pdf', reprocesar=True,
+            miembro_archivo='p.pdf', reprocesar=True, progreso=ANY,
         )
         p.service.listar.assert_not_called()
 

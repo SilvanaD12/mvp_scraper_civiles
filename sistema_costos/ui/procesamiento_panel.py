@@ -1,6 +1,7 @@
 """Documentos, resultados y filtros en una sola pantalla."""
 
 from pathlib import Path
+from queue import Empty, Queue
 from tkinter import filedialog
 
 import customtkinter as ctk
@@ -20,6 +21,7 @@ from costeo_mvp.partidas import precio_partida
 from .tema import BORDE, DISPONIBLE, PANEL, SECUNDARIO, SUPERFICIE, TEXTO
 from .detalle_partida import texto_detalle_partida
 from .tipos_monto import etiqueta_tipo_monto, importes_visibles, aviso_tipo_monto
+from .progreso_pdf import EstadoProgresoPDF
 
 
 def dato_biblioteca(valor):
@@ -110,14 +112,23 @@ class ProcesamientoPanel(ctk.CTkScrollableFrame):
         app.button(barra, "Volver al origen", self.volver_origen).pack(side="left", padx=4)
         app.button(barra, "Ver estimación", self.ver_estimacion).pack(side="left", padx=4)
 
+        resumen_frame = ctk.CTkFrame(self, fg_color="transparent")
+        resumen_frame.grid(row=1, column=0, sticky="ew", padx=5, pady=4)
         self.resumen = ctk.CTkLabel(
-            self,
+            resumen_frame,
             text="Cargue un PDF y pulse Procesar, o consulte sus resultados guardados.",
             anchor="w", justify="left", wraplength=900,
         )
-        self.resumen.grid(
-            row=1, column=0, sticky="ew", padx=5, pady=4
+        self.resumen.pack(fill="x")
+        self.progreso_texto = ctk.CTkLabel(
+            resumen_frame, text="", anchor="w", justify="left", wraplength=1100,
+            text_color=SECUNDARIO,
         )
+        self.progreso_texto.pack(fill="x", pady=(2, 0))
+        self.progreso_barra = ctk.CTkProgressBar(resumen_frame, mode="determinate")
+        self.progreso_barra.set(0)
+        self.progreso_barra.pack_forget()
+        self._operacion_progreso = None
 
         self.documentos_frame = ctk.CTkFrame(self)
         self.documentos_frame.grid(row=2, column=0, sticky="ew", pady=4)
@@ -561,6 +572,7 @@ class ProcesamientoPanel(ctk.CTkScrollableFrame):
         if not self.actual:
             self.app.notice("Selecciona un documento de la biblioteca para consultar sus resultados guardados.")
             return
+        self.limpiar_progreso()
         self.ruta_pendiente = None
         self.ambito.set("Documento seleccionado")
         self.vaciar_filtros()
@@ -625,6 +637,7 @@ class ProcesamientoPanel(ctk.CTkScrollableFrame):
         if not ruta:
             return
 
+        self.limpiar_progreso()
         self.ruta_pendiente = Path(ruta)
         self.actual = None
         self.tabla.selection_remove(*self.tabla.selection())
@@ -633,6 +646,66 @@ class ProcesamientoPanel(ctk.CTkScrollableFrame):
         self.resumen.configure(
             text=f"Listo para procesar: {self.ruta_pendiente.name}"
         )
+
+    def limpiar_progreso(self):
+        if self.app.busy:
+            return
+        self._operacion_progreso = None
+        for nombre in ("progreso_texto", "progreso_barra"):
+            widget = getattr(self, nombre, None)
+            if widget is not None:
+                if nombre == "progreso_texto":
+                    widget.configure(text="")
+                else:
+                    widget.pack_forget()
+
+    def ejecutar_procesamiento(self, etiqueta, trabajo, *, lote=False):
+        if self.app.busy:
+            return
+        token, canal = object(), Queue()
+        self._operacion_progreso = token
+        self._canal_progreso = canal
+        self._estado_progreso = EstadoProgresoPDF(lote=lote)
+        self.mostrar_progreso()
+
+        def informar(evento):
+            # Se ejecuta en el hilo de trabajo: solo escribe en la cola.
+            canal.put(dict(evento))
+
+        def ejecutar():
+            try:
+                resultado = trabajo(informar)
+            except Exception:
+                canal.put({"etapa": "error"})
+                raise
+            canal.put({"etapa": "fin", "resultado": resultado})
+            return resultado
+
+        self.app.run_task(etiqueta, ejecutar, self.completado)
+        self.after(80, self.revisar_progreso, token)
+
+    def revisar_progreso(self, token):
+        if token is not self._operacion_progreso:
+            return
+        # Limita cada lectura para que la interfaz atienda también otros eventos.
+        for _ in range(200):
+            try:
+                evento = self._canal_progreso.get_nowait()
+            except Empty:
+                break
+            self._estado_progreso.actualizar(evento)
+        self.mostrar_progreso()
+        if not self._estado_progreso.terminado:
+            self.after(80, self.revisar_progreso, token)
+
+    def mostrar_progreso(self):
+        estado = self._estado_progreso
+        self.progreso_texto.configure(text=estado.texto)
+        if estado.fraccion is None:
+            self.progreso_barra.pack_forget()
+        else:
+            self.progreso_barra.set(estado.fraccion)
+            self.progreso_barra.pack(fill="x", pady=(2, 4))
 
     def procesar(self, *, reprocesar=False):
         if self.app.busy:
@@ -643,21 +716,20 @@ class ProcesamientoPanel(ctk.CTkScrollableFrame):
         if self.ruta_pendiente:
             ruta = self.ruta_pendiente
             obra = self.referencia.get().strip() or None
-            self.app.run_task(
+            self.ejecutar_procesamiento(
                 "Procesando PDF…",
-                lambda: self.service.procesar(
-                    ruta, obra_clave=obra, reprocesar=reprocesar
+                lambda informar: self.service.procesar(
+                    ruta, obra_clave=obra, reprocesar=reprocesar, progreso=informar
                 ),
-                self.completado,
             )
         elif self.actual:
             fila = dict(self.actual)
             if not fila.get("ruta_local"):
                 self.app.notice("El documento no tiene una ruta de PDF registrada. Puedes consultar sus resultados guardados.")
                 return
-            self.app.run_task(
+            self.ejecutar_procesamiento(
                 "Reprocesando PDF: nueva lectura del documento…",
-                lambda: self.service.procesar(
+                lambda informar: self.service.procesar(
                     fila["ruta_local"],
                     nombre=fila["nombre"],
                     fuente=fila["fuente"],
@@ -666,8 +738,8 @@ class ProcesamientoPanel(ctk.CTkScrollableFrame):
                     archivo_origen=fila.get("archivo_origen"),
                     miembro_archivo=fila.get("miembro_archivo"),
                     reprocesar=reprocesar,
+                    progreso=informar,
                 ),
-                self.completado,
             )
         else:
             self.mensaje(
@@ -681,10 +753,10 @@ class ProcesamientoPanel(ctk.CTkScrollableFrame):
             return self.app.notice("La descarga se conservó. Se admiten PDF, ZIP y RAR.")
 
         self.app.tabs.set("Procesar PDFs")
-        self.app.run_task(
+        self.ejecutar_procesamiento(
             "Procesando documento descargado…",
-            lambda: self.service.procesar_descarga(payload),
-            self.completado,
+            lambda informar: self.service.procesar_descarga(payload, progreso=informar),
+            lote=ruta.suffix.lower() in (".zip", ".rar"),
         )
 
     def reprocesar(self):
