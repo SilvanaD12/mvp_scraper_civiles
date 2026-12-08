@@ -20,6 +20,7 @@ from costeo_mvp.partidas import precio_partida
 
 from .tema import BORDE, DISPONIBLE, PANEL, SECUNDARIO, SUPERFICIE, TEXTO
 from .detalle_partida import texto_detalle_partida
+from .dialogo_cotejo import DialogoCotejo
 from .tipos_monto import etiqueta_tipo_monto, importes_visibles, aviso_tipo_monto
 from .progreso_pdf import EstadoProgresoPDF
 from .revision_partida import etiqueta_revision, texto_revision_partida
@@ -398,6 +399,11 @@ class ProcesamientoPanel(ctk.CTkScrollableFrame):
             pie, "Enviar al estimador", self.enviar_estimador,
             variante="principal", registrar=False,
         )
+
+        self.boton_cotejar = app.button(
+            pie, "Cotejar fuente", self.cotejar_resultado, registrar=False,
+        )
+        self.boton_cotejar.pack(side="right", padx=4)
 
         self.contador = ctk.CTkLabel(
             self, text="", anchor="w", text_color=TEXTO
@@ -985,6 +991,9 @@ class ProcesamientoPanel(ctk.CTkScrollableFrame):
             revision = texto_revision_partida(fila)
             ayuda = f"{aviso}\n{revision}\n{ayuda}".strip()
 
+        boton_cotejar = getattr(self, "boton_cotejar", None)
+        if boton_cotejar is not None:
+            boton_cotejar.configure(state=estado(bool(fila)))
         self.boton_estimar.configure(state=estado(puede_estimar))
         self.ayuda_acciones.configure(text=ayuda)
         self.actualizar_detalle()
@@ -1108,6 +1117,18 @@ class ProcesamientoPanel(ctk.CTkScrollableFrame):
         self.boton_abrir_pdf.configure(
             state="normal" if disponible else "disabled",
         )
+
+    def cotejar_resultado(self):
+        if self.app.busy:
+            return
+        seleccion = self.resultados.selection()
+        fila = self.consulta.filas.get(seleccion[0]) if seleccion else None
+        if fila is None:
+            self.app.notice("Selecciona una partida para cotejar su fuente.")
+            return
+        referencia = self.revision.describir_fuente(fila)
+        dialogo = DialogoCotejo(self.app, dict(fila), referencia, self.service.paginas)
+        self.app.wait_window(dialogo)
 
     def abrir_pdf_resultado(self):
         if self.app.busy:

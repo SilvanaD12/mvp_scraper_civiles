@@ -16,6 +16,7 @@ from sistema_costos.database.partidas_seleccionadas_repository import (
 from sistema_costos.services.revision_candidatos import RevisionCandidatosService
 
 from .dialogo_metrado import DialogoMetrado
+from .dialogo_cotejo import DialogoCotejo
 from .detalle_partida import texto_detalle_partida
 from .tema import PANEL, TEXTO
 
@@ -123,6 +124,10 @@ class EstimacionPartidas(ttk.Frame):
             style="Section.TLabel",
         ).grid(row=0, column=0, sticky="w", pady=(0, 6))
 
+        self.boton_cotejar = ttk.Button(
+            detalle, text="Cotejar fuente", command=self.cotejar_resultado, state="disabled",
+        )
+        self.boton_cotejar.grid(row=0, column=1, sticky="e", padx=6, pady=(0, 6))
         self.boton_abrir_pdf = ttk.Button(
             detalle,
             text="Abrir PDF",
@@ -130,7 +135,7 @@ class EstimacionPartidas(ttk.Frame):
             state="disabled",
         )
         self.boton_abrir_pdf.grid(
-            row=0, column=1, sticky="e", pady=(0, 6),
+            row=0, column=2, sticky="e", pady=(0, 6),
         )
 
         self.detalle_texto = ctk.CTkTextbox(
@@ -141,7 +146,7 @@ class EstimacionPartidas(ttk.Frame):
             text_color=TEXTO,
         )
         self.detalle_texto.grid(
-            row=1, column=0, columnspan=2, sticky="ew",
+            row=1, column=0, columnspan=3, sticky="ew",
         )
         self.actualizar_detalle()
 
@@ -263,6 +268,9 @@ class EstimacionPartidas(ttk.Frame):
             "Selecciona una partida de la estimación "
             "para consultar su fuente."
         )
+        boton_cotejar = getattr(self, "boton_cotejar", None)
+        if boton_cotejar is not None:
+            boton_cotejar.configure(state="normal" if fila and not self.app.busy else "disabled")
         referencia = self.revision.describir_fuente(fila) if fila else None
 
         if fila and referencia:
@@ -276,6 +284,20 @@ class EstimacionPartidas(ttk.Frame):
         self.boton_abrir_pdf.configure(
             state="normal" if referencia and referencia.disponible else "disabled",
         )
+
+    def cotejar_resultado(self):
+        if self.app.busy:
+            return
+        seleccion = self.tabla.selection()
+        fila = self.partidas.get(seleccion[0]) if seleccion else None
+        if fila is None:
+            self.app.notice("Selecciona una partida de la estimación para cotejar su fuente.")
+            return
+        referencia = self.revision.describir_fuente(fila)
+        dialogo = DialogoCotejo(
+            self.app, dict(fila), referencia, self.app.processing.service.paginas, estimacion=True,
+        )
+        self.app.wait_window(dialogo)
 
     def abrir_pdf_resultado(self):
         seleccion = self.tabla.selection()
