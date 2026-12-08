@@ -22,6 +22,7 @@ from .tema import BORDE, DISPONIBLE, PANEL, SECUNDARIO, SUPERFICIE, TEXTO
 from .detalle_partida import texto_detalle_partida
 from .tipos_monto import etiqueta_tipo_monto, importes_visibles, aviso_tipo_monto
 from .progreso_pdf import EstadoProgresoPDF
+from .revision_partida import etiqueta_revision, texto_revision_partida
 
 
 def dato_biblioteca(valor):
@@ -351,6 +352,7 @@ class ProcesamientoPanel(ctk.CTkScrollableFrame):
                 ("precio", "Precio unitario", 130),
                 ("monto", "Importe registrado", 140),
                 ("moneda", "Moneda", 80),
+                ("revision", "Revisión", 170),
                 ("fuente", "Fuente", 100),
                 ("obra", "Obra / referencia", 240),
                 ("anio", "Año", 80),
@@ -893,6 +895,7 @@ class ProcesamientoPanel(ctk.CTkScrollableFrame):
                     precio,
                     importe,
                     fila.get("moneda") or "Sin registrar",
+                    etiqueta_revision(fila),
                     fila.get("fuente") or "Sin registrar",
                     fila.get("obra")
                     or fila.get("obra_clave")
@@ -979,7 +982,8 @@ class ProcesamientoPanel(ctk.CTkScrollableFrame):
 
         if fila:
             aviso = aviso_tipo_monto(fila)
-            ayuda = f"{aviso} {ayuda}".strip()
+            revision = texto_revision_partida(fila)
+            ayuda = f"{aviso}\n{revision}\n{ayuda}".strip()
 
         self.boton_estimar.configure(state=estado(puede_estimar))
         self.ayuda_acciones.configure(text=ayuda)

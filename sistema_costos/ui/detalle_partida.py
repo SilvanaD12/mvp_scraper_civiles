@@ -3,6 +3,8 @@
 
 from sistema_costos.ui.tipos_monto import ETIQUETAS_TIPO, TIPOS_GENERALES, importes_visibles, aviso_tipo_monto
 
+from sistema_costos.ui.revision_partida import texto_revision_partida
+
 
 def dato_detalle(valor, ausente="Sin registrar"):
     if valor is None:
@@ -24,6 +26,7 @@ def texto_detalle_partida(fila, referencia=None, *, estimacion=False):
         obra = fila.get("obra_clave")
 
     bloques = [
+        "Revisión y datos disponibles\n" + texto_revision_partida(fila, referencia),
         "Descripción completa y especificaciones\n"
         + dato_detalle(fila.get("descripcion"), "Sin descripción registrada"),
     ]
