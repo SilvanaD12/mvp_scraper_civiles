@@ -21,6 +21,8 @@ from costeo_mvp.partidas import precio_partida
 from .tema import BORDE, DISPONIBLE, PANEL, SECUNDARIO, SUPERFICIE, TEXTO
 from .detalle_partida import texto_detalle_partida
 from .dialogo_cotejo import DialogoCotejo
+from .dialogo_comparacion import DialogoComparacion
+from .comparacion_referencias import agregar_referencia
 from .tipos_monto import etiqueta_tipo_monto, importes_visibles, aviso_tipo_monto
 from .progreso_pdf import EstadoProgresoPDF
 from .revision_partida import etiqueta_revision, texto_revision_partida
@@ -70,6 +72,7 @@ class ProcesamientoPanel(ctk.CTkScrollableFrame):
         from .references_app import table
 
         self.app = app
+        self.referencias_comparacion = {}
         self.service = ProcesamientoDocumentos(app.settings)
 
         ruta = app.settings.database_path
@@ -405,24 +408,41 @@ class ProcesamientoPanel(ctk.CTkScrollableFrame):
         )
         self.boton_cotejar.pack(side="right", padx=4)
 
+        barra_comparacion = ctk.CTkFrame(self, fg_color="transparent")
+        barra_comparacion.grid(row=6, column=0, sticky="ew", pady=4)
+        self.boton_agregar_comparacion = app.button(
+            barra_comparacion, "Añadir a comparación", self.agregar_comparacion, registrar=False,
+        )
+        self.boton_agregar_comparacion.pack(side="left", padx=4)
+
+        self.boton_comparacion = app.button(
+            barra_comparacion, "Ver comparación (0)", self.ver_comparacion, registrar=False,
+        )
+        self.boton_comparacion.pack(side="left", padx=4)
+
+        self.boton_vaciar_comparacion = app.button(
+            barra_comparacion, "Vaciar comparación", self.vaciar_comparacion, registrar=False,
+        )
+        self.boton_vaciar_comparacion.pack(side="left", padx=4)
+
         self.contador = ctk.CTkLabel(
             self, text="", anchor="w", text_color=TEXTO
         )
         self.contador.grid(
-            row=6, column=0, sticky="ew", padx=5, pady=3
+            row=7, column=0, sticky="ew", padx=5, pady=3
         )
 
         self.ayuda_acciones = ctk.CTkLabel(
             self, text="", text_color=SECUNDARIO, anchor="w",
             justify="left", wraplength=1000,
         )
-        self.ayuda_acciones.grid(row=7, column=0, sticky="ew", padx=5)
+        self.ayuda_acciones.grid(row=8, column=0, sticky="ew", padx=5)
 
         self.detalle_frame = ctk.CTkFrame(
             self, fg_color=PANEL, border_color=BORDE, border_width=1,
         )
         self.detalle_frame.grid(
-            row=8, column=0, sticky="ew", padx=4, pady=(6, 4),
+            row=9, column=0, sticky="ew", padx=4, pady=(6, 4),
         )
         self.detalle_frame.grid_columnconfigure(0, weight=1)
 
@@ -994,6 +1014,7 @@ class ProcesamientoPanel(ctk.CTkScrollableFrame):
         boton_cotejar = getattr(self, "boton_cotejar", None)
         if boton_cotejar is not None:
             boton_cotejar.configure(state=estado(bool(fila)))
+        self.actualizar_comparacion(fila)
         self.boton_estimar.configure(state=estado(puede_estimar))
         self.ayuda_acciones.configure(text=ayuda)
         self.actualizar_detalle()
@@ -1117,6 +1138,59 @@ class ProcesamientoPanel(ctk.CTkScrollableFrame):
         self.boton_abrir_pdf.configure(
             state="normal" if disponible else "disabled",
         )
+
+    def actualizar_comparacion(self, fila=None):
+        referencias = getattr(self, "referencias_comparacion", {})
+        boton = getattr(self, "boton_agregar_comparacion", None)
+        if boton is not None:
+            boton.configure(state="normal" if fila and not self.app.busy else "disabled")
+        boton = getattr(self, "boton_comparacion", None)
+        if boton is not None:
+            boton.configure(text=f"Ver comparación ({len(referencias)})",
+                            state="normal" if len(referencias) >= 2 and not self.app.busy else "disabled")
+
+        boton = getattr(self, "boton_vaciar_comparacion", None)
+        if boton is not None:
+            boton.configure(state="normal" if referencias and not self.app.busy else "disabled")
+
+    def vaciar_comparacion(self):
+        if self.app.busy:
+            return
+        self.referencias_comparacion.clear()
+        seleccion = self.resultados.selection()
+        fila = self.consulta.filas.get(seleccion[0]) if seleccion else None
+        self.actualizar_comparacion(fila)
+        self.app.notice("Comparación vacía. Los hallazgos y las partidas guardadas se conservan.")
+
+    def agregar_comparacion(self):
+        if self.app.busy:
+            return
+        seleccion = self.resultados.selection()
+        fila = self.consulta.filas.get(seleccion[0]) if seleccion else None
+        if not fila:
+            self.app.notice("Selecciona una fila para añadirla a la comparación.")
+            return
+        try:
+            agregar_referencia(self.referencias_comparacion, fila)
+        except ValueError as error:
+            self.app.notice(str(error))
+            return
+        self.actualizar_comparacion(fila)
+        self.app.notice(f"Referencias en comparación: {len(self.referencias_comparacion)}. "
+                        "Añade otra fila y pulsa Ver comparación. Se conservan al cambiar filtros.")
+
+    def ver_comparacion(self):
+        if self.app.busy:
+            return
+        if len(self.referencias_comparacion) < 2:
+            self.app.notice("Añade al menos dos referencias para comparar.")
+            return
+        dialogo = DialogoComparacion(self.app, self.referencias_comparacion,
+                                    self.revision, self.service.paginas)
+        self.app.wait_window(dialogo)
+        seleccion = self.resultados.selection()
+        fila = self.consulta.filas.get(seleccion[0]) if seleccion else None
+        self.actualizar_comparacion(fila)
 
     def cotejar_resultado(self):
         if self.app.busy:
