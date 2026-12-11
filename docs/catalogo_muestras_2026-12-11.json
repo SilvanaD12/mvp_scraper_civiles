@@ -1,0 +1,58 @@
+{
+  "fecha": "2026-12-11",
+  "alcance": "Archivos locales de ensayo, sin distribuir los PDFs en Git. Pendiente confirmar con Silvana la carpeta compartida y ampliar la referencia civil.",
+  "muestras": [
+    {
+      "documento_id": "e76ba437088edfb61d024d00946873c3789b8b32b0b600be87b2d1715beee7dd",
+      "nombre": "COSTO_marzo_pagina_6_digital.pdf",
+      "sha256": "d88dfa54c4968a81a7d72115f93726a4235eab40a1582def6db0e4f091079cdf",
+      "paginas": 1,
+      "paginas_ocr": [],
+      "candidatos": 122,
+      "partidas": 122,
+      "montos_generales": 0,
+      "ocr_incompleto": false,
+      "tiempo_segundos": 1.5156,
+      "tipo": "digital",
+      "origen": "Página 6 del suplemento COSTO de marzo de 2026; página 1 en el derivado de prueba."
+    },
+    {
+      "documento_id": "abadd0a8777e30f85997dbccd4296c7a7282c9bc31c2168850cb545cfd9499ce",
+      "nombre": "tabla-marzo-imagen.pdf",
+      "sha256": "4a570110039cadefdf1794f30887e8c9b18661c90301f2284e53b85a7e2f701c",
+      "paginas": 1,
+      "paginas_ocr": [
+        1
+      ],
+      "candidatos": 30,
+      "partidas": 30,
+      "montos_generales": 0,
+      "ocr_incompleto": false,
+      "tiempo_segundos": 14.2025,
+      "tipo": "escaneo_controlado",
+      "origen": "Imagen de la misma página COSTO; no es fuente económica independiente."
+    },
+    {
+      "nombre": "muestra_mixta_controlada.pdf",
+      "sha256": "f0521560bb1b33b936d301880ae2d7448d82b7139428c16b48704a4eec3e31e7",
+      "tipo": "mixto_controlado",
+      "paginas": 1,
+      "origen": "Derivado de la imagen COSTO con una cabecera digital de prueba."
+    },
+    {
+      "nombre": "Resolución de Gerencia Municipal 0274-2025-MDSJL/GM",
+      "archivo_local": "a925fb0c23e640049c8c45e073f009b4.pdf",
+      "sha256": "97ab7f0de48b6e5d846ff6ce202c0a4b9e83b48c5119a9ac0134a278c3d991cf",
+      "tipo": "escaneo_original",
+      "paginas": 3,
+      "origen": "INFOBRAS, descarga previa; copia local."
+    },
+    {
+      "nombre": "0Reporte de presentacion de propuesta.pdf",
+      "sha256": "669a89a83b273905329999b00a09df92352bab98c8648984bf100cf3a1d9cd5d",
+      "tipo": "sin_costos_reconocidos",
+      "paginas": 1,
+      "origen": "SEACE, descarga previa; copia local."
+    }
+  ]
+}

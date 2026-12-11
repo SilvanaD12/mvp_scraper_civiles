@@ -70,6 +70,13 @@ LINEA_MONTO = re.compile(
     rf'(?:\(?\s*{NUM}\s*%\s*\)?\s*)?(?P<valor>.*)$', re.I)
 VALOR_MONTO = re.compile(
     rf'^(?P<moneda>{MONEDA})?\s*(?P<valor>{NUM})(?:\s*(?P<posterior>soles|PEN|USD|dólares))?\s*$', re.I)
+# En una resolución el importe puede estar dentro de un párrafo o acompañado
+# de ruido de margen del OCR. Se exige concepto conocido y moneda explícita.
+MONTO_EN_TEXTO = re.compile(
+    rf'(?<!\w)(?P<concepto>{CONCEPTO})(?!\w)\s*[:=\-–]?\s*'
+    rf'(?:(?:de|es|asciende\s+a|por)\s+)?'
+    rf'(?P<moneda>{MONEDA})\s*(?P<valor>{NUM})'
+    rf'(?=$|[\s;:)]|\.(?:\s|$))', re.I)
 
 
 def decimal_seguro(texto: str, cantidad: bool = False) -> Decimal | None:
@@ -205,22 +212,40 @@ def extraer_montos_generales(documento_id: str, pagina: int, texto: str, *, ocr=
     candidatos = []
     for i, linea in enumerate(lineas):
         concepto = LINEA_MONTO.fullmatch(linea)
-        if not concepto:
-            continue
-        valor = concepto['valor'].strip()
-        evidencia = originales[i]
-        if not valor and i + 1 < len(lineas):
-            valor = lineas[i+1]
-            evidencia += '\n' + originales[i+1]
-        importe = VALOR_MONTO.fullmatch(valor)
-        if not importe or decimal_seguro(importe['valor']) is None:
-            continue
-        tipo = TIPOS_MONTO[' '.join(normalizar(concepto['concepto']).split())]
-        candidatos.append(PartidaCandidata(
-            documento_id, pagina, ETIQUETAS_MONTO[tipo], evidencia,
-            moneda=moneda_de(importe['moneda'] or importe['posterior'] or ''),
-            monto_texto=importe['valor'], tipo_monto=tipo,
-        ))
+        if concepto:
+            valor = concepto['valor'].strip()
+            evidencia = originales[i]
+            if not valor and i + 1 < len(lineas):
+                valor = lineas[i+1]
+                evidencia += '\n' + originales[i+1]
+            importe = VALOR_MONTO.fullmatch(valor)
+            if importe and decimal_seguro(importe['valor']) is not None:
+                tipo = TIPOS_MONTO[' '.join(normalizar(concepto['concepto']).split())]
+                candidatos.append(PartidaCandidata(
+                    documento_id, pagina, ETIQUETAS_MONTO[tipo], evidencia,
+                    moneda=moneda_de(importe['moneda'] or importe['posterior'] or ''),
+                    monto_texto=importe['valor'], tipo_monto=tipo,
+                ))
+                continue
+        bloque = linea
+        if i + 1 < len(lineas):
+            bloque += '\n' + lineas[i+1]
+        for importe in MONTO_EN_TEXTO.finditer(bloque):
+            # No volver a extraer el concepto de la siguiente línea.
+            if importe.start() >= len(linea) or decimal_seguro(importe['valor']) is None:
+                continue
+            resto = bloque[importe.end():]
+            if re.match(rf'\s*(?:%|/|por\s+{UNIDAD}\b|\d|{MONEDA})', resto, re.I):
+                # No interpretar tasas, precios por unidad o columnas ambiguas.
+                continue
+            tipo = TIPOS_MONTO[' '.join(normalizar(importe['concepto']).split())]
+            evidencia = originales[i]
+            if importe.end() > len(linea):
+                evidencia += '\n' + originales[i+1]
+            candidatos.append(PartidaCandidata(
+                documento_id, pagina, ETIQUETAS_MONTO[tipo], evidencia,
+                moneda=moneda_de(importe['moneda']), monto_texto=importe['valor'], tipo_monto=tipo,
+            ))
     return candidatos
 
 

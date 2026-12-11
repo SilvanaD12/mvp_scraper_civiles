@@ -1,0 +1,285 @@
+{
+  "fecha": "2026-12-11",
+  "rama": "feature/validacion-integrada-pdf",
+  "base": "main 1adfe2c",
+  "version_extractor": "2026-12-11.2",
+  "regresiones": {
+    "casos": 368,
+    "resultado": "OK",
+    "comando": ".venv/Scripts/python.exe -m unittest discover -s tests -q"
+  },
+  "flujo_digital_y_escaneado": {
+    "estado": "OK",
+    "referencia": "tests\\fixtures\\referencia_marzo_pagina6.json",
+    "alcance": "Tres filas de referencia. Escaneo derivado controlado; no sustituye un escaneo independiente ni validación civil.",
+    "base_aislada": "tmp/validacion_integrada_2026_12_11_v2/datos/costos.db",
+    "casos": [
+      {
+        "caso": "Referencia parcial de digital",
+        "resultado": "OK",
+        "filas": [
+          {
+            "codigo": "OE.2.3.6.1.35*",
+            "unidad": "M3",
+            "precio": "607.51",
+            "coincide": true
+          },
+          {
+            "codigo": "OE.2.3.6.1.36*",
+            "unidad": "M3",
+            "precio": "627.12",
+            "coincide": true
+          },
+          {
+            "codigo": "OE.2.3.6.1.38*",
+            "unidad": "M3",
+            "precio": "720.30",
+            "coincide": true
+          }
+        ]
+      },
+      {
+        "caso": "Referencia parcial de escaneado",
+        "resultado": "OK",
+        "filas": [
+          {
+            "codigo": "OE.2.3.6.1.35*",
+            "unidad": "M3",
+            "precio": "607.51",
+            "coincide": true
+          },
+          {
+            "codigo": "OE.2.3.6.1.36*",
+            "unidad": "M3",
+            "precio": "627.12",
+            "coincide": true
+          },
+          {
+            "codigo": "OE.2.3.6.1.38*",
+            "unidad": "M3",
+            "precio": "720.30",
+            "coincide": true
+          }
+        ]
+      },
+      {
+        "caso": "Métodos de lectura reales",
+        "resultado": "OK",
+        "ocr_digital": [],
+        "ocr_escaneado": [
+          1
+        ]
+      },
+      {
+        "caso": "Progreso de páginas y guardado",
+        "resultado": "OK"
+      },
+      {
+        "caso": "Caché tras nuevo proceso: 03_reabrir_digital",
+        "resultado": "OK",
+        "tiempo_segundos": 0.0265,
+        "etapas": [
+          "cache",
+          "guardado"
+        ]
+      },
+      {
+        "caso": "Caché tras nuevo proceso: 04_reabrir_escaneado",
+        "resultado": "OK",
+        "tiempo_segundos": 0.0222,
+        "etapas": [
+          "cache",
+          "guardado"
+        ]
+      },
+      {
+        "caso": "Dos documentos, páginas, selecciones y revisiones tras reinicio",
+        "resultado": "OK"
+      },
+      {
+        "caso": "Metrado decimal y cálculo manual",
+        "resultado": "OK",
+        "precio": "607.51",
+        "unidad": "M3",
+        "metrado": "2.5",
+        "parcial": "1518.78",
+        "moneda": "PEN"
+      },
+      {
+        "caso": "Reprocesado real sin duplicados ni pérdida de revisión",
+        "resultado": "OK"
+      },
+      {
+        "caso": "PDF ausente con resultados conservados",
+        "resultado": "OK"
+      },
+      {
+        "caso": "Monto general bloqueado como precio unitario",
+        "resultado": "OK"
+      },
+      {
+        "caso": "06_pdf_invalido",
+        "resultado": "OK",
+        "codigo_salida": 1
+      },
+      {
+        "caso": "Error sin pérdida de documentos ni selecciones",
+        "resultado": "OK"
+      }
+    ],
+    "documentos": {
+      "digital": {
+        "documento_id": "e76ba437088edfb61d024d00946873c3789b8b32b0b600be87b2d1715beee7dd",
+        "nombre": "COSTO_marzo_pagina_6_digital.pdf",
+        "sha256": "d88dfa54c4968a81a7d72115f93726a4235eab40a1582def6db0e4f091079cdf",
+        "paginas": 1,
+        "paginas_ocr": [],
+        "candidatos": 122,
+        "partidas": 122,
+        "montos_generales": 0,
+        "ocr_incompleto": false,
+        "tiempo_segundos": 1.5156
+      },
+      "escaneado": {
+        "documento_id": "abadd0a8777e30f85997dbccd4296c7a7282c9bc31c2168850cb545cfd9499ce",
+        "nombre": "tabla-marzo-imagen.pdf",
+        "sha256": "4a570110039cadefdf1794f30887e8c9b18661c90301f2284e53b85a7e2f701c",
+        "paginas": 1,
+        "paginas_ocr": [
+          1
+        ],
+        "candidatos": 30,
+        "partidas": 30,
+        "montos_generales": 0,
+        "ocr_incompleto": false,
+        "tiempo_segundos": 14.2025
+      }
+    },
+    "tiempo_total_segundos": 33.93
+  },
+  "pagina_mixta": {
+    "archivo": "muestra_mixta_controlada.pdf",
+    "tipo": "Derivado de prueba: imagen de COSTO con cabecera digital superpuesta.",
+    "sha256": "f0521560bb1b33b936d301880ae2d7448d82b7139428c16b48704a4eec3e31e7",
+    "metodo": "mixto",
+    "candidatos": 32,
+    "referencias_parciales_acertadas": 3,
+    "campos_texto_separados": true
+  },
+  "documento_sin_hallazgos": {
+    "archivo": "0Reporte de presentacion de propuesta.pdf",
+    "sha256": "669a89a83b273905329999b00a09df92352bab98c8648984bf100cf3a1d9cd5d",
+    "estado": "sin_partidas_reconocidas",
+    "clasificacion": "sin_costos_reconocidos",
+    "candidatos": 0,
+    "limite": "No se afirma que el documento carezca definitivamente de importes; se informa que no se reconocieron costos."
+  },
+  "escaneo_original_infobras": {
+    "documento": "Resolución de Gerencia Municipal 0274-2025-MDSJL/GM",
+    "sha256": "97ab7f0de48b6e5d846ff6ce202c0a4b9e83b48c5119a9ac0134a278c3d991cf",
+    "paginas": 3,
+    "hallazgos_antes": 0,
+    "hallazgos_despues": 2,
+    "referencias_visuales": [
+      {
+        "tipo_monto": "presupuesto_total",
+        "paginas_admisibles": [
+          2,
+          3
+        ],
+        "moneda": "PEN",
+        "monto_texto": "258,733.66",
+        "recuperado": true,
+        "pagina_recuperada": 2
+      },
+      {
+        "tipo_monto": "costo_directo",
+        "paginas_admisibles": [
+          3
+        ],
+        "moneda": "PEN",
+        "monto_texto": "240,123.66",
+        "recuperado": true,
+        "pagina_recuperada": 3
+      },
+      {
+        "tipo_monto": "gastos_generales",
+        "paginas_admisibles": [
+          3
+        ],
+        "moneda": "PEN",
+        "monto_texto": "18,610.00",
+        "recuperado": false,
+        "pagina_recuperada": null
+      }
+    ],
+    "pendiente": "Gastos generales: OCR alternativo leyó 18.610.00. No se convirtió ni se completó mediante la resta del total y el costo directo.",
+    "lectura_alternativa": {
+      "pagina": 3,
+      "psm": 3,
+      "texto_original_conservado": true
+    }
+  },
+  "interfaz_windows": {
+    "metodo": "Interacción real con la aplicación y capturas; servicios y SQLite reales.",
+    "comprobado": [
+      "Dos documentos disponibles después del arranque de la aplicación",
+      "Consulta guardada sin repetir el procesamiento",
+      "Selección y revisión conservadas",
+      "Cotejo con página y texto OCR",
+      "Ingreso de 2,5 m3 y parcial PEN 1518.78",
+      "Reprocesado explícito con etapa OCR y progreso real hasta terminar"
+    ],
+    "evidencia_local": "output/evidencias/validacion_2026_12_11/ (carpeta del espacio de trabajo, fuera del repositorio)"
+  },
+  "criterios_del_plan": [
+    {
+      "codigo": "A01",
+      "estado": "Comprobado en muestra parcial digital; falta ampliar referencia civil"
+    },
+    {
+      "codigo": "A02",
+      "estado": "Comprobado en escaneo controlado y escaneo original de INFOBRAS; omisiones documentadas"
+    },
+    {
+      "codigo": "A03",
+      "estado": "Comprobado con archivo mixto controlado"
+    },
+    {
+      "codigo": "A04",
+      "estado": "Comprobado: montos generales separados y bloqueados como precio unitario"
+    },
+    {
+      "codigo": "A05",
+      "estado": "Comprobado el estado sin costos reconocidos con otro documento local"
+    },
+    {
+      "codigo": "A06",
+      "estado": "Comprobado entre procesos y en arranque real de la aplicación"
+    },
+    {
+      "codigo": "A07",
+      "estado": "Comprobado caché sin eventos de lectura/OCR y consulta desde biblioteca"
+    },
+    {
+      "codigo": "A08",
+      "estado": "Pendiente de comprobación real en portales: losa y Pataz"
+    },
+    {
+      "codigo": "A09",
+      "estado": "Pendiente ampliar muestras y cotejar la búsqueda de tubería de dos pulgadas"
+    },
+    {
+      "codigo": "A10",
+      "estado": "Comprobado en servicio y en la aplicación: 607.51 por 2,5 m3 = PEN 1518.78"
+    }
+  ],
+  "limites": [
+    "No se consultaron INFOBRAS ni SEACE en esta sesión; los archivos ya estaban descargados.",
+    "La página COSTO digital, escaneada y mixta comparte contenido: no son tres fuentes económicas independientes.",
+    "Los estados revisado de la base de ensayo registran cotejos parciales automatizados; no equivalen a validación civil.",
+    "No se valida la totalidad de los 122 precios digitales ni los 30 del escaneo; solo las filas de referencia indicadas.",
+    "Las pruebas de resolución usan los mismos números; la referencia aún debe acordarse con el civil.",
+    "Siguen pendientes giro, inclinación, contraste, otros APUs, atributos comparables y los ensayos de portales."
+  ]
+}

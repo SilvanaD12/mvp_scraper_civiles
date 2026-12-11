@@ -5,6 +5,8 @@ import unittest
 
 from costeo_mvp.partidas import calcular_partida, subtotales_por_moneda
 from sistema_costos.database.candidatos_repository import CandidatosRepository
+from sistema_costos.database.connection import DatabaseConnection
+from sistema_costos.domain.partida_candidata import PartidaCandidata
 from sistema_costos.database.partidas_seleccionadas_repository import PartidasSeleccionadasRepository
 from sistema_costos.services.extraccion_costos import extraer_montos_generales
 from sistema_costos.services.procesador_pdf import extraer_partidas
@@ -12,6 +14,26 @@ from sistema_costos.services.revision_candidatos import RevisionCandidatosServic
 
 
 class EstimacionPartidasTests(unittest.TestCase):
+    def test_hallazgo_historico_conserva_acceso_al_pdf_pero_no_al_calculo(self):
+        with TemporaryDirectory() as directorio:
+            base = Path(directorio)
+            pdf = base/'fuente.pdf'
+            pdf.write_bytes(b'%PDF-1.7')
+            repo = CandidatosRepository(base/'costos.db')
+            repo.registrar_documento('doc',pdf.name,str(pdf),'PRUEBA')
+            identificador = repo.guardar(PartidaCandidata('doc',1,'Concreto','Concreto M3 607.51',
+                unidad='M3',precio_unitario_texto='607.51',moneda='PEN',tipo_monto='precio_unitario'))
+            seleccion = PartidasSeleccionadasRepository(repo.path)
+            seleccion.guardar([identificador])
+            with DatabaseConnection(repo.path) as db:
+                db.execute('UPDATE partidas_candidatas SET vigente=0 WHERE id=?',(identificador,))
+            revision = RevisionCandidatosService(repo,seleccion)
+            self.assertEqual(repo.listar(),[])
+            self.assertEqual(revision.obtener_ruta_pdf(identificador),pdf.resolve())
+            self.assertEqual(revision.obtener(identificador)['vigente'],0)
+            with self.assertRaisesRegex(ValueError,'extracción anterior'):
+                calcular_partida(revision.obtener(identificador),'2,5')
+
     def test_metrado_decimal_y_rechazo_de_vacio_cero_o_negativo(self):
         fila = {"unidad": "m3", "moneda": "PEN", "precio_unitario_texto": "9,99"}
         calculada = calcular_partida(fila, " 2,75 ")

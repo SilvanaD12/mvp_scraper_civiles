@@ -37,6 +37,12 @@ FILA_COSTO = re.compile(
     rf'(?P<descripcion>.+?)(?P<unidad>{UNIDAD})\s+'
     rf'(?P<pu>{NUMERO})\s+(?P<mo>{NUMERO})\s+'
     rf'(?P<mat>{NUMERO})\s+(?P<equ>{NUMERO})\s*$', re.I)
+BORDE_OCR = r'[\s/()|\[\]{}]+'
+FILA_COSTO_BORDES_OCR = re.compile(
+    rf'^\s*(?P<codigo>OE\.\d+(?:\.\d+)+\*?)\s+'
+    rf'(?P<descripcion>.+?)(?P<unidad>{UNIDAD}){BORDE_OCR}'
+    rf'(?P<pu>{NUMERO}){BORDE_OCR}(?P<mo>{NUMERO}){BORDE_OCR}'
+    rf'(?P<mat>{NUMERO}){BORDE_OCR}(?P<equ>{NUMERO})[\s/()|\[\]{{}}]*$', re.I)
 # Presupuesto tabular simple, aceptado solo con encabezados explícitos.
 FILA_PRESUPUESTO = re.compile(
     rf'^\s*(?P<codigo>\d{{1,3}}(?:\.\d{{1,3}})+)\s+'
@@ -52,16 +58,16 @@ def _filas_costo_ocr(documento_id: str, pagina: int, texto: str) -> list[Partida
     """Recupera filas OE en páginas de COSTO con dos columnas leídas juntas."""
     candidatos = []
     for linea in texto.splitlines():
-        inicios = [m.start() for m in re.finditer(r'(?<!\w)[O0]E\.\d+(?:\.\d+)+\*?', linea, re.I)]
+        inicios = [m.start() for m in re.finditer(r'(?<!\w)[O0]E\.?\d+(?:\.\d+)+\*?', linea, re.I)]
         for inicio, fin in zip(inicios, inicios[1:] + [len(linea)]):
             evidencia = linea[inicio:fin].strip()
-            limpia = re.sub(r'^0E(?=\.)', 'OE', limpiar_columnas_ocr(evidencia), flags=re.I)
-            m = FILA_COSTO.fullmatch(limpia)
+            limpia = re.sub(r'^[O0]E\.?(?=\d)', 'OE.', limpiar_columnas_ocr(evidencia), flags=re.I)
+            m = FILA_COSTO_BORDES_OCR.fullmatch(limpia)
             if m is None:
                 continue
             # Exigir una unidad en su propia celda. Evita convertir "H=1 M"
             # de la descripción en unidad cuando la celda de unidad no se leyó.
-            celda_unidad = rf'(?:[|\[\]{{}}]\s*|\s{{2,}})_?{re.escape(m["unidad"])}\s*[|\[\]{{}}]'
+            celda_unidad = rf'(?:[|\[\]{{}}]\s*|\s{{2,}})_?{re.escape(m["unidad"])}\s*[|/()\[\]{{}}]'
             if not re.search(celda_unidad, evidencia, re.I):
                 continue
             if re.search(rf'\b{NUMERO}\s+{NUMERO}\b', m['descripcion']):
@@ -142,6 +148,9 @@ class PaginaExtraida:
     metodo: str = "texto_pdf"
     texto_pdf: str = ''
     texto_ocr: str = ''
+    texto_ocr_alternativo: str = ''
+    psm_ocr: int | None = None
+    psm_ocr_alternativo: int | None = None
 
 
 @dataclass
@@ -174,6 +183,7 @@ def procesar_pdf(ruta: Path, documento_id: str, titulo: str, *, modo_ocr='auto',
     if ruta.suffix.lower() != '.pdf' or not ruta.is_file():
         raise ValueError('Seleccione un archivo PDF existente. ZIP y RAR deben descomprimirse primero.')
     ocr = None
+    ocr_alternativo = None
     ocr_no_disponible = False
     try:
         lector = PdfReader(ruta)
@@ -214,12 +224,34 @@ def procesar_pdf(ruta: Path, documento_id: str, titulo: str, *, modo_ocr='auto',
             elif not texto.strip():
                 metodo = 'sin_texto'
             resultado.paginas.append(PaginaExtraida(indice, texto, detectar_terminos(texto), metodo,
-                                                   texto_pdf, texto_ocr))
+                                                   texto_pdf, texto_ocr,
+                                                   psm_ocr=psm if texto_ocr else None))
             partidas = extraer_partidas(documento_id, indice, texto_pdf)
             montos = extraer_montos_generales(documento_id, indice, texto_pdf)
             if texto_ocr:
                 partidas.extend(extraer_partidas(documento_id, indice, texto_ocr, ocr=True))
                 montos.extend(extraer_montos_generales(documento_id, indice, texto_ocr, ocr=True))
+            if (texto_ocr and psm == 6 and not partidas and not montos and
+                    re.search(r'costo\s+directo|gastos\s+generales|presupuesto\s+total', normalizar(texto_ocr))
+                    and re.search(r'\d+[.,]\d{2}\b', texto_ocr)):
+                try:
+                    if progreso:
+                        progreso({'etapa':'ocr', 'pagina':indice, 'total_paginas':len(lector.pages),
+                                  'configuracion':'psm_3_alternativo'})
+                    if ocr_alternativo is None:
+                        ocr_alternativo = LectorOCR(ruta, psm=3, dpi=dpi)
+                    alternativo = ocr_alternativo.leer_pagina(indice)
+                    p = resultado.paginas[-1]
+                    p.texto_ocr_alternativo, p.psm_ocr_alternativo = alternativo, 3
+                    p.texto = '\n'.join(t for t in (texto_pdf,texto_ocr,alternativo) if t.strip())
+                    p.terminos = detectar_terminos(p.texto)
+                    partidas.extend(extraer_partidas(documento_id, indice, alternativo, ocr=True))
+                    montos.extend(extraer_montos_generales(documento_id, indice, alternativo, ocr=True))
+                    resultado.avisos.append(f'Página {indice}: segunda lectura OCR con PSM 3 '
+                                             'para revisar un posible resumen de costos.')
+                except ErrorOCR as error:
+                    resultado.ocr_incompleto = True
+                    resultado.avisos.append(f'Página {indice}: no se completó la segunda lectura OCR: {error}')
             # En PDFs digitales, la representación espacial puede recomponer
             # columnas que el orden interno del PDF separa en líneas.
             if metodo == 'texto_pdf' and not partidas and texto_pdf.strip():
@@ -247,6 +279,8 @@ def procesar_pdf(ruta: Path, documento_id: str, titulo: str, *, modo_ocr='auto',
     finally:
         if ocr is not None:
             ocr.cerrar()
+        if ocr_alternativo is not None:
+            ocr_alternativo.cerrar()
     paginas_ocr = [p.numero for p in resultado.paginas if p.metodo in ('ocr', 'mixto')]
     if paginas_ocr:
         resultado.avisos.append('Texto recuperado por OCR en páginas: ' + ', '.join(map(str, paginas_ocr)) + '. La lectura puede contener errores.')
