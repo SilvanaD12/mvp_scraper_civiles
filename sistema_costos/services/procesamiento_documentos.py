@@ -18,7 +18,7 @@ from .procesador_pdf import procesar_pdf, PaginaExtraida, ResultadoPDF, detectar
 from ..domain.partida_candidata import PartidaCandidata
 
 
-VERSION_EXTRACTOR = '2026-12-03.2'
+VERSION_EXTRACTOR = '2026-12-11.2'
 
 
 class ProcesamientoDocumentos:
@@ -43,7 +43,9 @@ class ProcesamientoDocumentos:
                 );
             ''')
             columnas = {r['name'] for r in db.fetch_all('PRAGMA table_info(paginas_pdf)')}
-            for nombre, tipo in (('metodo', 'TEXT'), ('texto_pdf', 'TEXT'), ('texto_ocr', 'TEXT')):
+            for nombre, tipo in (('metodo', 'TEXT'), ('texto_pdf', 'TEXT'), ('texto_ocr', 'TEXT'),
+                                  ('texto_ocr_alternativo','TEXT'), ('psm_ocr','INTEGER'),
+                                  ('psm_ocr_alternativo','INTEGER')):
                 if nombre not in columnas:
                     db.execute(f'ALTER TABLE paginas_pdf ADD COLUMN {nombre} {tipo}')
 
@@ -153,9 +155,11 @@ class ProcesamientoDocumentos:
             db.execute('DELETE FROM paginas_pdf WHERE documento_id=?', (documento_id,))
             for pagina in resultado.paginas:
                 db.execute('INSERT INTO paginas_pdf '
-                           '(documento_id,pagina,texto,terminos_json,metodo,texto_pdf,texto_ocr) VALUES(?,?,?,?,?,?,?)',
+                           '(documento_id,pagina,texto,terminos_json,metodo,texto_pdf,texto_ocr,'
+                           'texto_ocr_alternativo,psm_ocr,psm_ocr_alternativo) VALUES(?,?,?,?,?,?,?,?,?,?)',
                            (documento_id, pagina.numero, pagina.texto, json.dumps(pagina.terminos, ensure_ascii=False),
-                            pagina.metodo, getattr(pagina, 'texto_pdf', None), getattr(pagina, 'texto_ocr', None)))
+                            pagina.metodo, pagina.texto_pdf, pagina.texto_ocr,
+                            pagina.texto_ocr_alternativo,pagina.psm_ocr,pagina.psm_ocr_alternativo))
             # Un fallo de OCR no se reutiliza como si fuera una lectura completa.
             if cache is None and not getattr(resultado, 'ocr_incompleto', False):
                 db.execute('INSERT OR REPLACE INTO cache_extraccion_pdf VALUES(?,?,?,?)',

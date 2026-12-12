@@ -238,6 +238,60 @@ contiene los resultados medidos, el alcance de las pruebas y los pendientes.
 Referencias técnicas: [calidad y tablas en Tesseract](https://tesseract-ocr.github.io/tessdoc/ImproveQuality.html)
 y [salida con coordenadas de RapidOCR](https://rapidai.github.io/RapidOCRDocs/main/en/install_usage/rapidocr/usage/).
 
+## Validación integrada del 11 de diciembre
+
+La rama `feature/validacion-integrada-pdf` parte de `main` (`1adfe2c`) con los
+cambios de Silvana hasta el PR #24. La revisión incluyó servicios reales,
+procesos independientes, SQLite aislado y la aplicación en Windows.
+
+El [registro de aceptación](docs/validacion_integrada_2026-12-11.json) distingue
+lo comprobado de lo pendiente. El [catálogo de muestras](docs/catalogo_muestras_2026-12-11.json)
+identifica archivos, huellas y procedencia. Los PDFs y sus textos de ensayo
+permanecen fuera de Git. Las muestras COSTO digital, escaneada y mixta comparten
+contenido; no son tres fuentes económicas independientes.
+
+- Se comprobaron trece casos del recorrido de dos documentos: extracción,
+  referencia parcial, reinicio entre procesos, consulta sin OCR, selecciones,
+  revisiones, reprocesado, errores y cálculo de 2,5 m³ por PEN 607,51 = PEN 1518,78.
+- Una muestra mixta con cabecera digital e imagen recuperó las tres filas de
+  referencia. Se ampliaron los separadores de celdas OCR de COSTO sin corregir
+  los números: siguen siendo obligatorias una unidad identificable y la suma
+  de componentes compatible con el precio unitario. La evidencia original se conserva.
+- Un escaneo original de INFOBRAS pasó de cero hallazgos a recuperar presupuesto
+  total de PEN 258.733,66 en la página 2 y costo directo de PEN 240.123,66 en la 3.
+  El extractor acepta ahora importes explícitos dentro de un párrafo, con salto
+  de línea o ruido adicional, manteniendo la moneda y el tipo de monto.
+- Si una página OCR con señales de resumen económico no produjo hallazgos,
+  puede realizar una segunda lectura PSM 3. Se conservan por separado
+  `texto_ocr`, `texto_ocr_alternativo`, `psm_ocr` y `psm_ocr_alternativo`.
+  Un fallo de esa lectura se informa y no se guarda como extracción completa.
+- La fuente de un hallazgo histórico sigue accesible para cotejo. Su condición
+  de histórico continúa impidiendo usarlo como precio unitario en el cálculo.
+- En Windows se revisaron biblioteca, consulta guardada, cotejo de fuente,
+  metrado con coma decimal y reprocesamiento con progreso real.
+
+La referencia del escaneo original está en
+`tests/fixtures/referencia_resolucion_infobras.json`. Los gastos generales de
+PEN 18.610,00 siguen pendientes: el OCR produjo `18.610.00`, que es ambiguo.
+No se inventó el valor ni se completó restando el costo directo al presupuesto.
+Las referencias visuales todavía requieren confirmación con el especialista civil.
+
+Para repetir el recorrido controlado, desde la raíz del repositorio:
+
+```powershell
+.\.venv\Scripts\python.exe -m scripts.validar_flujo_pdf --digital "C:\ruta\03.-SUMPLEMENTO MARZO 2026.pdf" --escaneado "C:\ruta\tabla-marzo-imagen.pdf" --pagina-digital 6 --salida tmp\nuevo_ensayo_pdf
+```
+
+El escaneo de este ensayo es el derivado de la página 6 de COSTO; las filas
+esperadas están en `tests/fixtures/referencia_marzo_pagina6.json`. Puede omitirse
+`--pagina-digital 6` para recorrer el suplemento completo. La carpeta de salida
+debe ser nueva para no sobrescribir una base de ensayo anterior. Se guardan
+resumen, diagnósticos y eventos de cada proceso. El ensayo no acredita la
+corrección de todas las filas detectadas ni reemplaza la revisión de ingeniería.
+
+La suite local aprobó **368 pruebas**. Las búsquedas reales de «losa + Pataz»,
+los nuevos ensayos de SEACE/INFOBRAS y la referencia técnica ampliada siguen pendientes.
+
 ## Siguientes validaciones del reparto
 
 1. Ampliar el conjunto de PDFs digitales, escaneados, mixtos y sin costos;
@@ -248,5 +302,5 @@ y [salida con coordenadas de RapidOCR](https://rapidai.github.io/RapidOCRDocs/ma
    generales con porcentajes y sus importes en documentos reales.
 4. Completar búsqueda progresiva, descubrimiento de expedientes y comparación
    de partidas con atributos técnicos; no basta una palabra o un monto global.
-5. Conectar el indicador de etapas del backend al frontend y validar un
+5. Ampliar los casos del indicador de etapas ya conectado y validar un
    presupuesto por partidas con metrados y alcance revisados por el civil.

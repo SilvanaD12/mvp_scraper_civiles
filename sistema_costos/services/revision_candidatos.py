@@ -45,10 +45,9 @@ class RevisionCandidatosService:
         return self._seleccionados.guardar(candidato_ids)
 
     def obtener(self, candidato_id: str) -> dict:
-        for candidato in self._repositorio.listar():
-            if candidato["id"] == candidato_id:
-                return candidato
-
+        candidato = self._repositorio.obtener(candidato_id)
+        if candidato is not None:
+            return candidato
         raise ValueError("El dato extraído no existe.")
 
     def obtener_ruta_pdf(

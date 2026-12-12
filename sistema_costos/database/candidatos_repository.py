@@ -248,6 +248,18 @@ class CandidatosRepository:
 
         return identificador
 
+    def obtener(self, identificador: str) -> dict | None:
+        """Recupera también un hallazgo histórico para poder revisar su fuente."""
+        with DatabaseConnection(self.path) as db:
+            fila = db.fetch_one('''
+                SELECT c.*, d.nombre AS documento_nombre, d.ruta_local,
+                       d.fuente, d.obra_clave
+                FROM partidas_candidatas c
+                JOIN documentos_revision d ON d.id=c.documento_id
+                WHERE c.id=?
+            ''', (identificador,))
+            return dict(fila) if fila is not None else None
+
     def listar(
         self,
         estado: EstadoRevision | None = None,

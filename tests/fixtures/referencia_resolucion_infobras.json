@@ -1,0 +1,12 @@
+{
+  "documento": "Resolución de Gerencia Municipal 0274-2025-MDSJL/GM",
+  "archivo_local": "a925fb0c23e640049c8c45e073f009b4.pdf",
+  "sha256": "97ab7f0de48b6e5d846ff6ce202c0a4b9e83b48c5119a9ac0134a278c3d991cf",
+  "origen": "Copia de INFOBRAS descargada previamente; escaneo original de tres páginas.",
+  "validacion": "Cotejo visual de las páginas 2 y 3 durante esta evaluación. Pendiente confirmación por el especialista civil.",
+  "montos": [
+    {"tipo_monto": "presupuesto_total", "paginas_admisibles": [2, 3], "moneda": "PEN", "monto_texto": "258,733.66"},
+    {"tipo_monto": "costo_directo", "paginas_admisibles": [3], "moneda": "PEN", "monto_texto": "240,123.66"},
+    {"tipo_monto": "gastos_generales", "paginas_admisibles": [3], "moneda": "PEN", "monto_texto": "18,610.00"}
+  ]
+}
