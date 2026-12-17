@@ -4,7 +4,7 @@ import customtkinter as ctk
 
 from costeo_mvp.partidas import calcular_partida
 
-from .tema import PANEL, SECUNDARIO, SUPERFICIE, TEXTO
+from .tema import CAMPO, ERROR, PANEL, SECUNDARIO, SUPERFICIE, TEXTO, EntradaTematica
 
 
 class DialogoMetrado(ctk.CTkToplevel):
@@ -60,11 +60,11 @@ class DialogoMetrado(ctk.CTkToplevel):
             anchor="w",
         ).grid(row=2, column=0, sticky="ew", padx=24)
 
-        self.entrada = ctk.CTkEntry(
+        self.entrada = EntradaTematica(
             self,
             height=38,
             placeholder_text="Ingresa una cantidad mayor que cero",
-            fg_color=SUPERFICIE,
+            fg_color=CAMPO,
             text_color=TEXTO,
         )
         self.entrada.grid(
@@ -76,7 +76,7 @@ class DialogoMetrado(ctk.CTkToplevel):
         self.error = ctk.CTkLabel(
             self,
             text="",
-            text_color="#FFB4AB",
+            text_color=ERROR,
             anchor="w",
             justify="left",
             wraplength=470,

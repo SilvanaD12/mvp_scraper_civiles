@@ -18,7 +18,7 @@ from ..services.consulta_resultados import ConsultaResultados
 
 from costeo_mvp.partidas import precio_partida
 
-from .tema import BORDE, DISPONIBLE, PANEL, SECUNDARIO, SUPERFICIE, TEXTO
+from .tema import BORDE, DISPONIBLE, PANEL, SECUNDARIO, SUPERFICIE, TEXTO, EntradaTematica, MenuTematico, SELECCION
 from .detalle_partida import texto_detalle_partida
 from .dialogo_cotejo import DialogoCotejo
 from .dialogo_comparacion import DialogoComparacion
@@ -153,7 +153,7 @@ class ProcesamientoPanel(ctk.CTkScrollableFrame):
         self.boton_pdf_documento.pack(side="right", padx=4)
         self.boton_pdf_documento.configure(state="disabled")
 
-        self.referencia = ctk.CTkEntry(
+        self.referencia = EntradaTematica(
             self.documentos_frame,
             placeholder_text="Obra / referencia opcional para la próxima carga",
         )
@@ -212,27 +212,27 @@ class ProcesamientoPanel(ctk.CTkScrollableFrame):
         )
         filtros.pack(fill="x", pady=3)
 
-        self.vista = ctk.CTkOptionMenu(
+        self.vista = MenuTematico(
             filtros,
             values=["Hallazgos sin incorporar", "Datos guardados"],
-            width=215, fg_color=SUPERFICIE, button_color=BORDE,
-            text_color=TEXTO, button_hover_color=SECUNDARIO,
+            width=215, fg_color=SUPERFICIE, button_color=SUPERFICIE,
+            text_color=TEXTO, button_hover_color=SELECCION,
             command=lambda _: self.actualizar_resultados(),
         )
         self.vista.pack(side="left", padx=4)
 
-        self.ambito = ctk.CTkOptionMenu(
+        self.ambito = MenuTematico(
             filtros,
             values=["Documento seleccionado", "Todos los documentos"],
-            width=200, fg_color=SUPERFICIE, button_color=BORDE,
-            text_color=TEXTO, button_hover_color=SECUNDARIO,
+            width=200, fg_color=SUPERFICIE, button_color=SUPERFICIE,
+            text_color=TEXTO, button_hover_color=SELECCION,
             command=lambda _: self.actualizar_resultados(),
         )
         self.ambito.pack(side="left", padx=4)
         self.ambito.set("Todos los documentos")
 
         ctk.CTkLabel(filtros, text="Descripción:", anchor="w").pack(side="left", padx=4)
-        self.busqueda = ctk.CTkEntry(
+        self.busqueda = EntradaTematica(
             filtros,
             width=180,
             placeholder_text="Ejemplo: tubería",
@@ -262,7 +262,7 @@ class ProcesamientoPanel(ctk.CTkScrollableFrame):
             anchor="w",
         ).grid(row=0, column=0, sticky="w", padx=4)
 
-        self.filtro_obra = ctk.CTkEntry(
+        self.filtro_obra = EntradaTematica(
             contexto,
             width=240,
             placeholder_text="Todas las obras",
@@ -278,7 +278,7 @@ class ProcesamientoPanel(ctk.CTkScrollableFrame):
             anchor="w",
         ).grid(row=0, column=1, sticky="w", padx=4)
 
-        self.filtro_anio = ctk.CTkEntry(
+        self.filtro_anio = EntradaTematica(
             contexto,
             width=100,
             placeholder_text="AAAA",
@@ -294,7 +294,7 @@ class ProcesamientoPanel(ctk.CTkScrollableFrame):
             anchor="w",
         ).grid(row=0, column=2, sticky="w", padx=4)
 
-        self.filtro_lugar = ctk.CTkEntry(
+        self.filtro_lugar = EntradaTematica(
             contexto,
             width=220,
             placeholder_text="Todos los lugares",
@@ -309,13 +309,13 @@ class ProcesamientoPanel(ctk.CTkScrollableFrame):
         tecnicos.grid_columnconfigure(1, weight=1)
         tecnicos.grid_columnconfigure(3, weight=1)
         ctk.CTkLabel(tecnicos, text="Diámetro:", anchor="w").grid(row=0, column=0, padx=4)
-        self.filtro_diametro = ctk.CTkEntry(tecnicos, width=140, placeholder_text='Ej.: 2" o 50 mm')
+        self.filtro_diametro = EntradaTematica(tecnicos, width=140, placeholder_text='Ej.: 2" o 50 mm')
         self.filtro_diametro.grid(row=0, column=1, sticky="ew", padx=4)
         ctk.CTkLabel(tecnicos, text="Material:", anchor="w").grid(row=0, column=2, padx=4)
-        self.filtro_material = ctk.CTkEntry(tecnicos, width=140, placeholder_text="Ej.: PVC")
+        self.filtro_material = EntradaTematica(tecnicos, width=140, placeholder_text="Ej.: PVC")
         self.filtro_material.grid(row=0, column=3, sticky="ew", padx=4)
         ctk.CTkLabel(tecnicos, text="Unidad:", anchor="w").grid(row=0, column=4, padx=4)
-        self.filtro_unidad = ctk.CTkEntry(tecnicos, width=85, placeholder_text="Ej.: M")
+        self.filtro_unidad = EntradaTematica(tecnicos, width=85, placeholder_text="Ej.: M")
         self.filtro_unidad.grid(row=0, column=5, padx=4)
         ctk.CTkLabel(tecnicos, text="Solo texto; sin equivalencias.", text_color=SECUNDARIO).grid(
             row=0, column=6, padx=4)

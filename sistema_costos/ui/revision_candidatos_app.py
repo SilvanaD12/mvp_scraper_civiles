@@ -9,6 +9,8 @@ from tkinter import messagebox, ttk
 
 import customtkinter as ctk
 
+from .tema import MenuTematico, TablaTematica, aplicar_tema, configurar_customtkinter
+
 from sistema_costos.config.settings import get_settings
 from sistema_costos.database.candidatos_repository import (
     CandidatosRepository,
@@ -27,7 +29,9 @@ class RevisionCandidatosApp(ctk.CTk):
         servicio: RevisionCandidatosService,
         ruta_base: str,
     ) -> None:
+        configurar_customtkinter()
         super().__init__()
+        aplicar_tema(self)
 
         self.servicio = servicio
         self.candidatos: dict[str, dict] = {}
@@ -111,7 +115,7 @@ class RevisionCandidatosApp(ctk.CTk):
             text="Mostrar:",
         ).pack(side="left", padx=12, pady=10)
 
-        self.vista = ctk.CTkOptionMenu(
+        self.vista = MenuTematico(
             marco,
             values=[
                 "Hallazgos sin incorporar",
@@ -152,26 +156,6 @@ class RevisionCandidatosApp(ctk.CTk):
         marco.grid_columnconfigure(0, weight=1)
         marco.grid_rowconfigure(0, weight=1)
 
-        estilo = ttk.Style(self)
-        estilo.theme_use("clam")
-
-        estilo.configure(
-            "Ceniteg.Treeview",
-            background="#242424",
-            foreground="white",
-            fieldbackground="#242424",
-            rowheight=30,
-        )
-        estilo.configure(
-            "Ceniteg.Treeview.Heading",
-            background="#343434",
-            foreground="white",
-        )
-        estilo.map(
-            "Ceniteg.Treeview",
-            background=[("selected", "#1f538d")],
-        )
-
         columnas = (
             "seleccion",
             "documento",
@@ -181,12 +165,11 @@ class RevisionCandidatosApp(ctk.CTk):
             "precio",
         )
 
-        self.tabla = ttk.Treeview(
+        self.tabla = TablaTematica(
             marco,
             columns=columnas,
             show="headings",
             selectmode="browse",
-            style="Ceniteg.Treeview",
         )
 
         configuracion = (
@@ -590,9 +573,6 @@ class RevisionCandidatosApp(ctk.CTk):
 
 
 def main() -> None:
-    ctk.set_appearance_mode("dark")
-    ctk.set_default_color_theme("blue")
-
     ruta = get_settings().database_path
 
     candidatos = CandidatosRepository(ruta)
