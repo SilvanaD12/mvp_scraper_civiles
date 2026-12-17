@@ -15,11 +15,15 @@ from ..services.references_service import ReferencesService
 from ..services.gestion_descargas import GestionDescargas
 
 from .tema import (
-    ACCION, ACCION_HOVER, ACENTO, BORDE, FONDO, FUENTE, PANEL,
+    ACCION, ACCION_HOVER, ACENTO, BORDE, FONDO, FUENTE, PANEL, SELECCION,
+    EntradaTematica, TablaTematica, configurar_customtkinter,
+    ENCABEZADO, ANCHO_MINIMO, ALTO_MINIMO, MenuTematico,
+    BORDE_CAMPO, BORDE_DESHABILITADO,
     CONTRASTE, DISPONIBLE, ERROR, FONDO_DESHABILITADO, SECUNDARIO,
     SUPERFICIE, TEXTO, TEXTO_DESHABILITADO, aplicar_tema, estilo_texto,
 )
 
+from .navegacion import NavegacionLateral
 from .dialogo_error import DialogoError
 from .errores_recuperables import presentar_error
 
@@ -210,20 +214,24 @@ def texto_ayuda_documentos(tipo, documentos=None):
 class BotonAccion(ctk.CTkButton):
     def __init__(self, parent, *, fg_color, **kwargs):
         self.fondo_activo = fg_color
+        kwargs.setdefault("border_width", 1)
+        kwargs.setdefault("border_color", BORDE_CAMPO)
+        self.borde_activo = kwargs["border_color"]
         super().__init__(parent, fg_color=fg_color, **kwargs)
 
     def configure(self, require_redraw=False, **kwargs):
         estado = kwargs.get("state")
         if estado is not None:
             kwargs["fg_color"] = FONDO_DESHABILITADO if estado == "disabled" else self.fondo_activo
+            kwargs["border_color"] = BORDE_DESHABILITADO if estado == "disabled" else self.borde_activo
         super().configure(require_redraw=require_redraw, **kwargs)
 
 
 def table(parent, columns, height=5):
-    frame = ctk.CTkFrame(parent, fg_color=PANEL, border_color=BORDE, border_width=1, corner_radius=0)
+    frame = ctk.CTkFrame(parent, fg_color=PANEL, border_color=BORDE, border_width=1, corner_radius=8)
     frame.grid_columnconfigure(0, weight=1)
     frame.grid_rowconfigure(0, weight=1)
-    tree = ttk.Treeview(frame, columns=[key for key, _, _ in columns], show='headings', height=height, selectmode='browse')
+    tree = TablaTematica(frame, columns=[key for key, _, _ in columns], show='headings', height=height, selectmode='browse')
     for key, label, width in columns:
         alineacion = 'e' if key in {'precio', 'monto', 'metrado', 'parcial', 'amount'} else 'w'
         tree.heading(key, text=label, anchor=alineacion)
@@ -268,18 +276,18 @@ class PortalPanel(ctk.CTkFrame):
         controls.grid_columnconfigure(1, weight=2)
         ctk.CTkLabel(controls, text='Obra / descripción', anchor='w').grid(
             row=0, column=0, sticky='w', padx=(0, 8))
-        self.term = ctk.CTkEntry(controls, width=235)
+        self.term = EntradaTematica(controls, width=235)
         self.term.insert(0, 'campamento' if source == 'INFOBRAS' else 'CAMPAMENTOS')
         self.term.grid(row=1, column=0, sticky='ew', padx=(0, 8))
         ctk.CTkLabel(controls, text='Lugar en la descripción', anchor='w').grid(
             row=0, column=1, sticky='w', padx=(0, 8))
-        self.place = ctk.CTkEntry(controls, width=180, placeholder_text='Opcional, por ejemplo: Pataz')
+        self.place = EntradaTematica(controls, width=180, placeholder_text='Opcional, por ejemplo: Pataz')
         self.place.grid(row=1, column=1, sticky='ew', padx=(0, 8))
         app.inputs.extend([self.term, self.place])
         self.place.bind('<Return>', lambda _event: self.search())
         if source == 'SEACE':
             ctk.CTkLabel(controls, text='Año', anchor='w').grid(row=0, column=2, sticky='w')
-            self.year = ctk.CTkEntry(controls, width=75)
+            self.year = EntradaTematica(controls, width=75)
             self.year.insert(0, '2023')
             self.year.grid(row=1, column=2, padx=(0, 8))
             self.year.bind('<Return>', lambda _event: self.search())
@@ -303,7 +311,7 @@ class PortalPanel(ctk.CTkFrame):
         self.results.bind('<<TreeviewSelect>>', self.actualizar_acciones)
         self.term.bind('<Return>', lambda _event: self.search())
         if source == 'INFOBRAS':
-            self.code = ctk.CTkEntry(actions, width=110, placeholder_text='Código')
+            self.code = EntradaTematica(actions, width=110, placeholder_text='Código')
             self.code.insert(0, '507544')
             self.code.pack(side='left', padx=4)
             app.inputs.append(self.code)
@@ -331,9 +339,9 @@ class PortalPanel(ctk.CTkFrame):
         self.exportar = app.button(bottom, 'Exportar ficha JSON', self.export)
         self.exportar.pack(side='left', padx=4)
         ctk.CTkLabel(bottom, text='Ver:').pack(side='left', padx=(8, 3))
-        self.filtro_documentos = ctk.CTkOptionMenu(
+        self.filtro_documentos = MenuTematico(
             bottom, values=list(FILTROS_DOCUMENTOS), width=210,
-            fg_color=SUPERFICIE, button_color=BORDE, text_color=TEXTO,
+            fg_color=SUPERFICIE, button_color=SUPERFICIE, text_color=TEXTO, height=34,
             command=lambda _: self.filtrar_documentos(),
         )
         self.filtro_documentos.set('Todos')
@@ -613,7 +621,7 @@ class PortalPanel(ctk.CTkFrame):
 
 class ReferencesApp(ctk.CTk):
     def __init__(self, settings, service=None):
-        ctk.set_appearance_mode('dark')
+        configurar_customtkinter()
         super().__init__(fg_color=FONDO)
         self.settings = settings
         self.service = service or ReferencesService(settings)
@@ -625,29 +633,26 @@ class ReferencesApp(ctk.CTk):
         self.last_download = None
         self.origenes_documento = {}
         self.title('Ceniteg | Referencias de obras civiles')
-        self.geometry('1200x850')
-        self.minsize(1050, 750)
+        escala = self._get_window_scaling()
+        ancho = max(ANCHO_MINIMO, min(1440, int(self.winfo_screenwidth() / escala) - 80))
+        alto = max(ALTO_MINIMO, min(900, int(self.winfo_screenheight() / escala) - 100))
+        self.geometry(f'{ancho}x{alto}')
+        self.minsize(ANCHO_MINIMO, ALTO_MINIMO)
         self.grid_columnconfigure(0, weight=1)
-        self.grid_rowconfigure(2, weight=1)
+        self.grid_rowconfigure(1, weight=1)
         aplicar_tema(self)
-        header = ctk.CTkFrame(self, fg_color='transparent')
-        header.grid(row=0, column=0, sticky='ew', padx=22, pady=(18, 10))
+        self.header = header = ctk.CTkFrame(self, fg_color=ENCABEZADO, corner_radius=0)
+        header.grid(row=0, column=0, sticky='ew')
         marca = ctk.CTkFrame(header, fg_color='transparent')
-        marca.pack(side='left', pady=2)
-        ctk.CTkLabel(marca, text='CENITEG', text_color=ACENTO, height=18,
-                     font=ctk.CTkFont(family=FUENTE, size=12, weight='bold')).pack(anchor='w')
-        ctk.CTkLabel(marca, text='Referencias civiles', text_color=TEXTO,
-                     font=ctk.CTkFont(family=FUENTE, size=22, weight='bold')).pack(anchor='w')
-        self.button(header, 'Abrir carpeta de datos', lambda: self.open_path(settings.data_dir)).pack(side='right')
-        self.tabs = ctk.CTkTabview(self, anchor='nw', fg_color=PANEL, corner_radius=4,
-                                   border_width=1, border_color=BORDE,
-                                   segmented_button_fg_color=SUPERFICIE,
-                                   segmented_button_selected_color=ACCION,
-                                   segmented_button_selected_hover_color=ACCION_HOVER,
-                                   segmented_button_unselected_color=SUPERFICIE,
-                                   segmented_button_unselected_hover_color=BORDE,
-                                   text_color=TEXTO)
-        self.tabs.grid(row=2, column=0, sticky='nsew', padx=22, pady=(0, 8))
+        marca.pack(side='left', padx=22, pady=14)
+        ctk.CTkLabel(marca, text='CENITEG', text_color=CONTRASTE,
+                     font=ctk.CTkFont(family=FUENTE, size=24, weight='bold')).pack(anchor='w')
+        ctk.CTkLabel(marca, text='Referencias civiles y estimaci\u00f3n de costos', text_color=SUPERFICIE,
+                     font=ctk.CTkFont(family=FUENTE, size=12)).pack(anchor='w')
+        self.button(header, 'Abrir carpeta de datos', lambda: self.open_path(settings.data_dir)).pack(
+            side='right', padx=22, pady=18)
+        self.tabs = NavegacionLateral(self)
+        self.tabs.grid(row=1, column=0, sticky='nsew')
         self.panels = {}
         for source in ('INFOBRAS', 'SEACE'):
             tab = self.tabs.add(source)
@@ -664,19 +669,20 @@ class ReferencesApp(ctk.CTk):
         costeo.pack(fill='both', expand=True)
         self.estimacion_partidas = EstimacionPartidas(costeo.tabs, self)
         costeo.tabs.add(self.estimacion_partidas, text='Por partidas')
-        footer = ctk.CTkFrame(self, fg_color='transparent')
-        footer.grid(row=3, column=0, sticky='ew', padx=22, pady=(0, 14))
+        self.footer = footer = ctk.CTkFrame(self, fg_color=PANEL, corner_radius=0,
+                                              border_width=1, border_color=BORDE)
+        footer.grid(row=2, column=0, sticky='ew')
         footer.grid_columnconfigure(0, weight=1)
         self.status = ctk.CTkLabel(footer, text='Listo', anchor='w', wraplength=600, text_color=SECUNDARIO)
-        self.status.grid(row=0, column=0, sticky='w')
+        self.status.grid(row=0, column=0, sticky='w', padx=18, pady=12)
         self.button(footer, 'Abrir última descarga', self.open_last_download).grid(row=0, column=1, padx=5)
         self.boton_ultimo_error = self.button(
             footer, 'Ver último error', self.ver_ultimo_error, registrar=False,
         )
-        self.boton_ultimo_error.grid(row=0, column=2, padx=5)
+        self.boton_ultimo_error.grid(row=0, column=2, padx=(5, 18), pady=10)
         self.boton_ultimo_error.configure(state='disabled')
         self.progress = ctk.CTkProgressBar(footer, mode='indeterminate', height=4, fg_color=BORDE, progress_color=ACENTO)
-        self.progress.grid(row=1, column=0, columnspan=3, sticky='ew', pady=(4, 0))
+        self.progress.grid(row=1, column=0, columnspan=3, sticky='ew', padx=18, pady=(0, 6))
         self.progress.grid_remove()
         self.refresh_history()
         self.actualizar_acciones()
@@ -686,11 +692,11 @@ class ReferencesApp(ctk.CTk):
     def button(self, parent, text, command, *, variante='secundaria', registrar=True):
         fondo, hover = {
             'principal': (ACCION, ACCION_HOVER),
-            'secundaria': (SUPERFICIE, BORDE),
-            'peligro': ('#563B40', '#68464C'),
+            'secundaria': (SUPERFICIE, SELECCION),
+            'peligro': (PANEL, SUPERFICIE),
         }[variante]
-        widget = BotonAccion(parent, text=text, command=command, height=32,
-                               width=86, corner_radius=4, fg_color=fondo, hover_color=hover,
+        widget = BotonAccion(parent, text=text, command=command, height=36,
+                               width=90, corner_radius=8, fg_color=fondo, hover_color=hover,
                                text_color={'principal': CONTRASTE, 'peligro': ERROR}.get(variante, TEXTO),
                                text_color_disabled=TEXTO_DESHABILITADO,
                                font=ctk.CTkFont(family=FUENTE, size=13))

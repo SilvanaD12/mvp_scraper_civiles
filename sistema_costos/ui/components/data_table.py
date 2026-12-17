@@ -9,6 +9,8 @@ import customtkinter as ctk
 import pandas as pd
 from tkinter import ttk
 
+from ..tema import TablaTematica
+
 
 class DataTable(ctk.CTkFrame):
     """Tabla compacta con scroll vertical y horizontal."""
@@ -17,7 +19,7 @@ class DataTable(ctk.CTkFrame):
         super().__init__(master, **kwargs)
         self.grid_rowconfigure(0, weight=1)
         self.grid_columnconfigure(0, weight=1)
-        self.tree = ttk.Treeview(self, show="headings")
+        self.tree = TablaTematica(self, show="headings")
         self.vertical_scroll = ttk.Scrollbar(self, orient="vertical", command=self.tree.yview)
         self.horizontal_scroll = ttk.Scrollbar(self, orient="horizontal", command=self.tree.xview)
         self.tree.configure(yscrollcommand=self.vertical_scroll.set, xscrollcommand=self.horizontal_scroll.set)

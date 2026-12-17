@@ -16,6 +16,7 @@ from ..database.repository import CostRepository, PriceObservationRecord, Produc
 from ..scrapers import RawProduct, ScrapeRequest, SodimacScraper
 from ..services import ETLService, ExcelExporter
 from .components import DataTable, StatusBar
+from .tema import SECUNDARIO, EntradaTematica, aplicar_tema, configurar_customtkinter
 
 logger = logging.getLogger(__name__)
 
@@ -24,7 +25,9 @@ class CostApp(ctk.CTk):
     """Shell de presentacion; la extraccion corre fuera del hilo de la GUI."""
 
     def __init__(self, settings: Settings, repository: CostRepository | None = None) -> None:
+        configurar_customtkinter()
         super().__init__()
+        aplicar_tema(self)
         self.settings = settings
         self.repository = repository or CostRepository(settings.database_path, settings.schema_path)
         self.etl = ETLService()
@@ -34,8 +37,6 @@ class CostApp(ctk.CTk):
         self.title(settings.app_name)
         self.geometry("1180x720")
         self.minsize(900, 560)
-        ctk.set_appearance_mode("dark")
-        ctk.set_default_color_theme("blue")
         self._build_layout()
 
     def _build_layout(self) -> None:
@@ -48,7 +49,7 @@ class CostApp(ctk.CTk):
         ctk.CTkLabel(header, text="Extraccion y consolidacion de costos", font=ctk.CTkFont(size=24, weight="bold")).grid(
             row=0, column=0, sticky="w"
         )
-        ctk.CTkLabel(header, text="Ceniteg Solutions | MVP Fase 1", text_color="#A7B6C8").grid(
+        ctk.CTkLabel(header, text="Ceniteg Solutions | MVP Fase 1", text_color=SECUNDARIO).grid(
             row=1, column=0, sticky="w", pady=(4, 0)
         )
 
@@ -56,7 +57,7 @@ class CostApp(ctk.CTk):
         controls.grid(row=1, column=0, sticky="ew", padx=24, pady=10)
         controls.grid_columnconfigure(1, weight=1)
         ctk.CTkLabel(controls, text="URL de Sodimac").grid(row=0, column=0, padx=(14, 8), pady=14)
-        self.url_entry = ctk.CTkEntry(controls, placeholder_text="https://www.sodimac.com.pe/...")
+        self.url_entry = EntradaTematica(controls, placeholder_text="https://www.sodimac.com.pe/...")
         self.url_entry.grid(row=0, column=1, sticky="ew", padx=8, pady=14)
         self.extract_button = ctk.CTkButton(controls, text="Extraer", command=self._on_extract)
         self.extract_button.grid(row=0, column=2, padx=8, pady=14)
