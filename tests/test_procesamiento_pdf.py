@@ -60,11 +60,19 @@ class ExtraccionTests(unittest.TestCase):
             self.assertEqual(resultado.candidatos, [])
 
     def test_pdf_roto_da_error_comprensible(self):
+        """El PDF truncado deliberadamente carece de xref y %%EOF.
+
+        pypdf._reader emite 'EOF marker not found' antes del ValueError esperado.
+        Se captura y comprueba solo aqui para documentar su origen, sin silenciar
+        advertencias del backend ni del resto de la suite.
+        """
         with tempfile.TemporaryDirectory() as temp:
             ruta = Path(temp) / 'roto.pdf'
             ruta.write_bytes(b'%PDF-1.7\nbroken')
-            with self.assertRaises(ValueError):
-                procesar_pdf(ruta, 'd', 'roto.pdf')
+            with self.assertLogs('pypdf._reader', level='WARNING') as registro:
+                with self.assertRaisesRegex(ValueError, 'No se pudo leer el PDF'):
+                    procesar_pdf(ruta, 'd', 'roto.pdf')
+            self.assertTrue(any('EOF marker not found' in linea for linea in registro.output))
 
 
 class PersistenciaTests(unittest.TestCase):

@@ -17,13 +17,14 @@ from ..services.gestion_descargas import GestionDescargas
 from .tema import (
     ACCION, ACCION_HOVER, ACENTO, BORDE, FONDO, FUENTE, PANEL, SELECCION,
     EntradaTematica, TablaTematica, configurar_customtkinter,
-    ENCABEZADO, ANCHO_MINIMO, ALTO_MINIMO, MenuTematico,
+    ENCABEZADO, MenuTematico,
     BORDE_CAMPO, BORDE_DESHABILITADO,
     CONTRASTE, DISPONIBLE, ERROR, FONDO_DESHABILITADO, SECUNDARIO,
     SUPERFICIE, TEXTO, TEXTO_DESHABILITADO, aplicar_tema, estilo_texto,
 )
 
 from .navegacion import NavegacionLateral
+from .distribucion import FilaAdaptable, SeccionAuxiliar, SeparadorTablas, TextoAviso, ajustar_limites_ventana
 from .dialogo_error import DialogoError
 from .errores_recuperables import presentar_error
 
@@ -267,102 +268,116 @@ class PortalPanel(ctk.CTkFrame):
         self.visible_indices = []
         self.applied_place = ''
         self.grid_columnconfigure(0, weight=1)
-        for row in (2, 5):
-            self.grid_rowconfigure(row, weight=1)
+        self.grid_rowconfigure(2, weight=1)
         controls = ctk.CTkFrame(self, fg_color='transparent')
-        controls.grid(row=0, column=0, sticky='ew', pady=(0, 6))
-
+        controls.grid(row=0, column=0, sticky='ew', pady=(0, 4))
         controls.grid_columnconfigure(0, weight=3)
         controls.grid_columnconfigure(1, weight=2)
-        ctk.CTkLabel(controls, text='Obra / descripción', anchor='w').grid(
-            row=0, column=0, sticky='w', padx=(0, 8))
-        self.term = EntradaTematica(controls, width=235)
+        ctk.CTkLabel(controls, text='Obra / descripci\u00f3n', height=18, anchor='w').grid(row=0, column=0, sticky='w')
+        self.term = EntradaTematica(controls, width=180)
         self.term.insert(0, 'campamento' if source == 'INFOBRAS' else 'CAMPAMENTOS')
-        self.term.grid(row=1, column=0, sticky='ew', padx=(0, 8))
-        ctk.CTkLabel(controls, text='Lugar en la descripción', anchor='w').grid(
-            row=0, column=1, sticky='w', padx=(0, 8))
-        self.place = EntradaTematica(controls, width=180, placeholder_text='Opcional, por ejemplo: Pataz')
-        self.place.grid(row=1, column=1, sticky='ew', padx=(0, 8))
+        self.term.grid(row=1, column=0, sticky='ew', padx=(0, 6))
+        ctk.CTkLabel(controls, text='Lugar en la descripci\u00f3n', height=18, anchor='w').grid(row=0, column=1, sticky='w')
+        self.place = EntradaTematica(controls, width=150, placeholder_text='Opcional, por ejemplo: Pataz')
+        self.place.grid(row=1, column=1, sticky='ew', padx=(0, 6))
         app.inputs.extend([self.term, self.place])
+        self.term.bind('<Return>', lambda _event: self.search())
         self.place.bind('<Return>', lambda _event: self.search())
         if source == 'SEACE':
-            ctk.CTkLabel(controls, text='Año', anchor='w').grid(row=0, column=2, sticky='w')
+            ctk.CTkLabel(controls, text='A\u00f1o', height=18, anchor='w').grid(row=0, column=2, sticky='w')
             self.year = EntradaTematica(controls, width=75)
             self.year.insert(0, '2023')
-            self.year.grid(row=1, column=2, padx=(0, 8))
+            self.year.grid(row=1, column=2, padx=(0, 6))
             self.year.bind('<Return>', lambda _event: self.search())
             app.inputs.append(self.year)
-        self.app.button(controls, 'Buscar', self.search, variante='principal').grid(row=1, column=3, padx=4)
-        self.app.button(controls, 'Limpiar', self.clear_search).grid(row=1, column=4, padx=4)
-        self.scope = ctk.CTkLabel(self, text='Escribe una obra o descripción y pulsa Buscar. '
-                                 'Lugar filtra el texto de la página recuperada.',
-                                 anchor='w', justify='left', wraplength=920, text_color=SECUNDARIO)
-        self.scope.grid(row=1, column=0, sticky='ew')
-        self.bind('<Configure>', lambda event: self.scope.configure(
-            wraplength=max(300, event.width - 16)) if event.widget is self else None, add='+')
-        cols = [('code', 'Código INFOBRAS', 130), ('name', 'Obra', 620), ('cui', 'CUI', 110)] if source == 'INFOBRAS' else [
-            ('code', 'Nomenclatura', 270), ('name', 'Descripción del procedimiento', 450), ('entity', 'Entidad', 240), ('date', 'Publicación', 130)]
-        frame, self.results = table(self, cols)
-        frame.grid(row=2, column=0, sticky='nsew', pady=4)
-        actions = ctk.CTkFrame(self, fg_color='transparent')
-        actions.grid(row=3, column=0, sticky='ew', pady=5)
-        self.consultar = app.button(actions, 'Consultar selección', self.open_selected)
-        self.consultar.pack(side='left', padx=(0, 8))
+        self.buscar = self.app.button(controls, 'Buscar', self.search, variante='principal')
+        self.buscar.grid(row=1, column=3, padx=3)
+        self.limpiar = self.app.button(controls, 'Limpiar', self.clear_search)
+        self.limpiar.grid(row=1, column=4, padx=3)
+        self.scope = TextoAviso(self, text='Escribe una obra o descripci\u00f3n y pulsa Buscar. '
+                                'Lugar filtra el texto de la p\u00e1gina recuperada.', height=38, text_color=SECUNDARIO)
+        self.scope.grid(row=1, column=0, sticky='ew', pady=(0, 4))
+
+        self.cuerpo = ctk.CTkFrame(self, fg_color='transparent')
+        self.cuerpo.grid(row=2, column=0, sticky='nsew')
+        self.cuerpo.grid_rowconfigure(0, weight=1)
+        self.cuerpo.grid_columnconfigure(0, weight=1)
+        self.separador = SeparadorTablas(self.cuerpo)
+        self.separador.grid(row=0, column=0, sticky='nsew')
+        self.zona_resultados = ctk.CTkFrame(self.separador, width=480, fg_color=PANEL)
+        self.zona_documentos = ctk.CTkFrame(self.separador, width=320, fg_color=PANEL)
+        for zona in (self.zona_resultados, self.zona_documentos):
+            zona.grid_propagate(False)
+            zona.grid_columnconfigure(0, weight=1)
+            zona.grid_rowconfigure(1, weight=1)
+        self.separador.iniciar(self.zona_resultados, self.zona_documentos)
+        ctk.CTkLabel(self.zona_resultados, text='Resultados de la consulta', height=22, anchor='w').grid(row=0, column=0, sticky='ew')
+        self.documentos_estado = ctk.CTkLabel(self.zona_documentos, text='Documentos: abre una ficha', height=22,
+                                             anchor='w', text_color=SECUNDARIO)
+        self.documentos_estado.grid(row=0, column=0, sticky='ew')
+        cols = [('code', 'C\u00f3digo INFOBRAS', 130), ('name', 'Obra', 620), ('cui', 'CUI', 110)] if source == 'INFOBRAS' else [
+            ('code', 'Nomenclatura', 270), ('name', 'Descripci\u00f3n del procedimiento', 450), ('entity', 'Entidad', 240), ('date', 'Publicaci\u00f3n', 130)]
+        frame, self.results = table(self.zona_resultados, cols)
+        frame.grid(row=1, column=0, sticky='nsew', padx=(0, 2))
+        frame, self.documents = table(self.zona_documentos, [('number', 'N.\u00ba', 50), ('name', 'Documento', 420), ('cost', 'Orientaci\u00f3n por t\u00edtulo', 235), ('stage', 'Etapa / formato', 170), ('date', 'Publicaci\u00f3n', 130)], height=4)
+        frame.grid(row=1, column=0, sticky='nsew', padx=(2, 0))
         self.results.bind('<<TreeviewSelect>>', self.actualizar_acciones)
-        self.term.bind('<Return>', lambda _event: self.search())
-        if source == 'INFOBRAS':
-            self.code = EntradaTematica(actions, width=110, placeholder_text='Código')
-            self.code.insert(0, '507544')
-            self.code.pack(side='left', padx=4)
-            app.inputs.append(self.code)
-            app.button(actions, 'Consultar código', self.open_code).pack(side='left', padx=4)
-            self.anterior = app.button(actions, 'Página anterior', lambda: self.page(-1))
-            self.anterior.pack(side='left', padx=4)
-            self.siguiente = app.button(actions, 'Siguiente página', lambda: self.page(1))
-            self.siguiente.pack(side='left', padx=4)
-        else:
-            self.piloto = app.button(actions, 'Seleccionar caso piloto', self.select_pilot)
-            self.piloto.pack(side='left', padx=4)
-        self.info = ctk.CTkTextbox(self, height=88, wrap='word', fg_color=FONDO, border_color=BORDE, border_width=1, padx=10, pady=8)
-        self.info.grid(row=4, column=0, sticky='nsew', pady=(2, 5))
-        set_text(self.info, 'Seleccione un resultado para ver su ficha y documentos.' +
-                 ('\nCaso de referencia: campamentos de Lomas de Ilo, código 507544.' if source == 'INFOBRAS' else '\nCaso de referencia: ' + PILOT + '. Busque CAMPAMENTOS en 2023.'))
-        frame, self.documents = table(self, [('number', 'N.º', 50), ('name', 'Documento', 420), ('cost', 'Orientación por título', 235), ('stage', 'Etapa / formato', 170), ('date', 'Publicación', 130)], height=4)
-        frame.grid(row=5, column=0, sticky='nsew', pady=4)
-        bottom = ctk.CTkFrame(self, fg_color='transparent')
-        bottom.grid(row=6, column=0, sticky='ew', pady=4)
-        self.descargar = app.button(bottom, 'Descargar documento', self.download, variante='principal')
-        self.descargar.pack(side='left', padx=(0, 8))
-        self.continuar = app.button(bottom, 'Descargar y procesar',
-                                    lambda: self.download(procesar=True), variante='principal')
-        self.continuar.pack(side='left', padx=4)
-        self.exportar = app.button(bottom, 'Exportar ficha JSON', self.export)
-        self.exportar.pack(side='left', padx=4)
-        ctk.CTkLabel(bottom, text='Ver:').pack(side='left', padx=(8, 3))
-        self.filtro_documentos = MenuTematico(
-            bottom, values=list(FILTROS_DOCUMENTOS), width=210,
-            fg_color=SUPERFICIE, button_color=SUPERFICIE, text_color=TEXTO, height=34,
-            command=lambda _: self.filtrar_documentos(),
-        )
-        self.filtro_documentos.set('Todos')
-        self.filtro_documentos.pack(side='left', padx=4)
-        app.inputs.append(self.filtro_documentos)
-        self.documentos_estado = ctk.CTkLabel(bottom, text='Abre una ficha para ver sus documentos',
-                                              text_color=SECUNDARIO)
-        self.documentos_estado.pack(side='right', padx=8)
         self.documents.bind('<<TreeviewSelect>>', self.actualizar_acciones)
-        self.recorrido = ctk.CTkLabel(controls, text='', anchor='w', justify='left',
-                                     wraplength=900, text_color=SECUNDARIO)
-        self.recorrido.grid(row=2, column=0, columnspan=5, sticky='ew', pady=(6, 0))
-        ayudas = ctk.CTkFrame(controls, fg_color='transparent')
-        ayudas.grid(row=3, column=0, columnspan=5, sticky='ew', pady=(4, 0))
-        ctk.CTkLabel(ayudas, text='Guía de documentos:').pack(side='left', padx=(0, 6))
-        for tipo in AYUDAS_DOCUMENTOS:
-            boton_ayuda = app.button(ayudas, tipo, lambda tipo=tipo: self.mostrar_ayuda_documentos(tipo))
-            boton_ayuda.configure(width=155 if tipo == 'Expediente técnico' else 110)
-            boton_ayuda.pack(side='left', padx=3)
 
+        self.acciones = self.acciones_resultados = actions = FilaAdaptable(self.zona_resultados)
+        actions.grid(row=2, column=0, sticky='new')
+        self.consultar = actions.agregar(app.button(actions, 'Consultar selecci\u00f3n', self.open_selected))
+        if source == 'INFOBRAS':
+            self.code = actions.agregar(EntradaTematica(actions, width=92, placeholder_text='C\u00f3digo'))
+            self.code.insert(0, '507544')
+            app.inputs.append(self.code)
+            actions.agregar(app.button(actions, 'Consultar c\u00f3digo', self.open_code))
+            self.anterior = actions.agregar(app.button(actions, 'Anterior', lambda: self.page(-1)))
+            self.siguiente = actions.agregar(app.button(actions, 'Siguiente', lambda: self.page(1)))
+        else:
+            self.piloto = actions.agregar(app.button(actions, 'Seleccionar caso piloto', self.select_pilot))
+        self.boton_ficha = actions.agregar(app.button(actions, 'Ver ficha', self.alternar_ficha, registrar=False))
+        self.acciones_documentos = actions = FilaAdaptable(self.zona_documentos)
+        actions.grid(row=2, column=0, sticky='new')
+        self.descargar = actions.agregar(app.button(actions, 'Descargar', self.download, variante='principal'))
+        self.continuar = actions.agregar(app.button(actions, 'Descargar y procesar', lambda: self.download(procesar=True), variante='principal'))
+        self.exportar = actions.agregar(app.button(actions, 'Exportar ficha', self.export))
+        self.filtro_documentos = actions.agregar(MenuTematico(actions, values=list(FILTROS_DOCUMENTOS), width=200,
+            command=lambda _: self.filtrar_documentos()))
+        self.filtro_documentos.set('Todos')
+        app.inputs.append(self.filtro_documentos)
+        self.guia_documentos = MenuTematico(controls, values=list(AYUDAS_DOCUMENTOS), width=150,
+                                           command=self.mostrar_ayuda_documentos)
+        self.guia_documentos.set('Gu\u00eda de documentos')
+        self.guia_documentos.grid(row=1, column=5, padx=(6, 0))
+        self.acciones_resultados.al_distribuir = self._igualar_acciones
+        self.acciones_documentos.al_distribuir = self._igualar_acciones
+        self.ficha_frame = SeccionAuxiliar(self.cuerpo, lambda: None, width=300, fg_color=PANEL, border_width=1, border_color=BORDE)
+        self.ficha_frame.grid(row=0, column=1, sticky='nsew', padx=(8, 0))
+        self.ficha_frame.grid_propagate(False)
+        self.ficha_frame.grid_columnconfigure(0, weight=1)
+        self.ficha_frame.grid_rowconfigure(0, weight=1)
+        self.ficha_frame.grid_rowconfigure(1, weight=1)
+        self.info = ctk.CTkTextbox(self.ficha_frame, wrap='word', fg_color=FONDO, border_width=1, border_color=BORDE)
+        self.info.grid(row=0, column=0, sticky='nsew', padx=6, pady=6)
+        set_text(self.info, 'Seleccione un resultado para ver su ficha y documentos.' +
+                 ('\nCaso de referencia: campamentos de Lomas de Ilo, c\u00f3digo 507544.' if source == 'INFOBRAS' else '\nCaso de referencia: ' + PILOT + '. Busque CAMPAMENTOS en 2023.'))
+        self.recorrido = TextoAviso(self.ficha_frame, text='', text_color=SECUNDARIO)
+        self.recorrido.grid(row=1, column=0, sticky='nsew', padx=6, pady=6)
+        self.ficha_frame.grid_remove()
 
+    def _igualar_acciones(self):
+        alto = max(self.acciones_resultados.winfo_reqheight(), self.acciones_documentos.winfo_reqheight())
+        for zona in (self.zona_resultados, self.zona_documentos):
+            zona.grid_rowconfigure(2, minsize=alto)
+
+    def alternar_ficha(self):
+        if self.ficha_frame.winfo_manager():
+            self.ficha_frame.grid_remove()
+            self.boton_ficha.configure(text='Ver ficha')
+        else:
+            self.ficha_frame.grid()
+            self.boton_ficha.configure(text='Cerrar ficha')
 
     def mostrar_ayuda_documentos(self, tipo):
         if self.app.busy:
@@ -633,36 +648,34 @@ class ReferencesApp(ctk.CTk):
         self.last_download = None
         self.origenes_documento = {}
         self.title('Ceniteg | Referencias de obras civiles')
-        escala = self._get_window_scaling()
-        ancho = max(ANCHO_MINIMO, min(1440, int(self.winfo_screenwidth() / escala) - 80))
-        alto = max(ALTO_MINIMO, min(900, int(self.winfo_screenheight() / escala) - 100))
-        self.geometry(f'{ancho}x{alto}')
-        self.minsize(ANCHO_MINIMO, ALTO_MINIMO)
+        ajustar_limites_ventana(self, inicial=True)
+        self.bind('<Configure>', lambda evento: ajustar_limites_ventana(self) if evento.widget is self else None, add='+')
         self.grid_columnconfigure(0, weight=1)
         self.grid_rowconfigure(1, weight=1)
         aplicar_tema(self)
         self.header = header = ctk.CTkFrame(self, fg_color=ENCABEZADO, corner_radius=0)
         header.grid(row=0, column=0, sticky='ew')
         marca = ctk.CTkFrame(header, fg_color='transparent')
-        marca.pack(side='left', padx=22, pady=14)
+        marca.pack(side='left', padx=22, pady=8)
         ctk.CTkLabel(marca, text='CENITEG', text_color=CONTRASTE,
                      font=ctk.CTkFont(family=FUENTE, size=24, weight='bold')).pack(anchor='w')
         ctk.CTkLabel(marca, text='Referencias civiles y estimaci\u00f3n de costos', text_color=SUPERFICIE,
                      font=ctk.CTkFont(family=FUENTE, size=12)).pack(anchor='w')
         self.button(header, 'Abrir carpeta de datos', lambda: self.open_path(settings.data_dir)).pack(
-            side='right', padx=22, pady=18)
+            side='right', padx=22, pady=10)
         self.tabs = NavegacionLateral(self)
         self.tabs.grid(row=1, column=0, sticky='nsew')
+        self.tabs.area.grid_configure(pady=(10, 8))
         self.panels = {}
         for source in ('INFOBRAS', 'SEACE'):
             tab = self.tabs.add(source)
             panel = PortalPanel(tab, self, source)
-            panel.pack(fill='both', expand=True, padx=12, pady=10)
+            panel.pack(fill='both', expand=True, padx=12, pady=4)
             self.panels[source] = panel
         self._build_history(self.tabs.add('Guardados'))
         from .procesamiento_panel import ProcesamientoPanel
         self.processing = ProcesamientoPanel(self.tabs.add('Procesar PDFs'), self)
-        self.processing.pack(fill='both', expand=True, padx=12, pady=10)
+        self.processing.pack(fill='both', expand=True, padx=12, pady=4)
         from costeo_mvp.app import CosteoPanel
         from .estimacion_partidas import EstimacionPartidas
         costeo = CosteoPanel(self.tabs.add('Estimador'), text_style=estilo_texto())
@@ -674,12 +687,12 @@ class ReferencesApp(ctk.CTk):
         footer.grid(row=2, column=0, sticky='ew')
         footer.grid_columnconfigure(0, weight=1)
         self.status = ctk.CTkLabel(footer, text='Listo', anchor='w', wraplength=600, text_color=SECUNDARIO)
-        self.status.grid(row=0, column=0, sticky='w', padx=18, pady=12)
+        self.status.grid(row=0, column=0, sticky='w', padx=18, pady=6)
         self.button(footer, 'Abrir última descarga', self.open_last_download).grid(row=0, column=1, padx=5)
         self.boton_ultimo_error = self.button(
             footer, 'Ver último error', self.ver_ultimo_error, registrar=False,
         )
-        self.boton_ultimo_error.grid(row=0, column=2, padx=(5, 18), pady=10)
+        self.boton_ultimo_error.grid(row=0, column=2, padx=(5, 18), pady=6)
         self.boton_ultimo_error.configure(state='disabled')
         self.progress = ctk.CTkProgressBar(footer, mode='indeterminate', height=4, fg_color=BORDE, progress_color=ACENTO)
         self.progress.grid(row=1, column=0, columnspan=3, sticky='ew', padx=18, pady=(0, 6))
@@ -706,23 +719,23 @@ class ReferencesApp(ctk.CTk):
 
     def _build_history(self, parent):
         parent.grid_columnconfigure(0, weight=1)
-        parent.grid_rowconfigure(1, weight=3)
-        parent.grid_rowconfigure(3, weight=1)
+        parent.grid_rowconfigure(1, weight=5)
+        parent.grid_rowconfigure(3, weight=2)
         ctk.CTkLabel(parent, text='Consultas y descargas reales guardadas en este equipo. Reabrir una consulta no requiere Internet.', anchor='w').grid(row=0, column=0, sticky='ew', padx=8, pady=8)
-        frame, self.history = table(parent, [('source', 'Fuente', 100), ('kind', 'Tipo', 100), ('subject', 'Referencia / búsqueda', 540), ('date', 'Fecha de consulta (UTC)', 230)], height=8)
+        frame, self.history = table(parent, [('source', 'Fuente', 100), ('kind', 'Tipo', 100), ('subject', 'Referencia / búsqueda', 540), ('date', 'Fecha de consulta (UTC)', 230)], height=5)
         frame.grid(row=1, column=0, sticky='nsew', padx=8)
-        bar = ctk.CTkFrame(parent, fg_color='transparent')
-        bar.grid(row=2, column=0, sticky='ew', padx=8, pady=8)
-        self.button(bar, 'Actualizar historial', self.refresh_history).pack(side='left', padx=4)
+        bar = FilaAdaptable(parent)
+        bar.grid(row=2, column=0, sticky='ew', padx=8, pady=4)
+        bar.agregar(self.button(bar, 'Actualizar historial', self.refresh_history))
         self.reabrir = self.button(bar, 'Reabrir selección', self.reopen, variante='principal')
-        self.reabrir.pack(side='left', padx=4)
+        bar.agregar(self.reabrir)
         self.procesar_guardado = self.button(bar, 'Procesar descarga', self.process_saved)
-        self.procesar_guardado.pack(side='left', padx=4)
+        bar.agregar(self.procesar_guardado)
         self.eliminar_guardado = self.button(bar, 'Eliminar descarga', self.delete_saved_download, variante='peligro')
-        self.eliminar_guardado.pack(side='left', padx=4)
+        bar.agregar(self.eliminar_guardado)
         self.historial_estado = ctk.CTkLabel(bar, text_color=SECUNDARIO)
-        self.historial_estado.pack(side='right', padx=8)
-        self.history_text = ctk.CTkTextbox(parent, wrap='word', fg_color=FONDO, border_color=BORDE, border_width=1, padx=10, pady=8)
+        bar.agregar(self.historial_estado)
+        self.history_text = ctk.CTkTextbox(parent, height=90, wrap='word', fg_color=FONDO, border_color=BORDE, border_width=1, padx=10, pady=8)
         self.history_text.grid(row=3, column=0, sticky='nsew', padx=8, pady=(0, 8))
         self.history.bind('<<TreeviewSelect>>', self.show_history_payload)
         self.history.bind('<<TreeviewSelect>>', self.actualizar_acciones_historial, add='+')

@@ -2,7 +2,7 @@
 
 from pathlib import Path
 from queue import Empty, Queue
-from tkinter import filedialog
+from tkinter import filedialog, Frame
 
 import customtkinter as ctk
 import webbrowser
@@ -19,6 +19,7 @@ from ..services.consulta_resultados import ConsultaResultados
 from costeo_mvp.partidas import precio_partida
 
 from .tema import BORDE, DISPONIBLE, PANEL, SECUNDARIO, SUPERFICIE, TEXTO, EntradaTematica, MenuTematico, SELECCION
+from .distribucion import FilaAdaptable, SeccionAuxiliar, TextoAviso, accesible_por_teclado
 from .detalle_partida import texto_detalle_partida
 from .dialogo_cotejo import DialogoCotejo
 from .dialogo_comparacion import DialogoComparacion
@@ -63,11 +64,10 @@ def texto_resultado_procesamiento(resultado):
     return f"{origen}: {resultado['nombre']} · {resultado['candidatos']} hallazgos."
 
 
-class ProcesamientoPanel(ctk.CTkScrollableFrame):
+class ProcesamientoPanel(ctk.CTkFrame):
     def __init__(self, parent, app):
         super().__init__(
             parent, fg_color="transparent", corner_radius=0,
-            orientation="vertical",
         )
         from .references_app import table
 
@@ -87,55 +87,67 @@ class ProcesamientoPanel(ctk.CTkScrollableFrame):
         self.ruta_pendiente = None
 
         self.grid_columnconfigure(0, weight=1)
-        self.grid_rowconfigure(4, weight=1, minsize=160)
+        self.grid_rowconfigure(4, weight=1, minsize=70)
+        self.acciones_frame = ctk.CTkFrame(self, fg_color="transparent")
+        self.comparacion_frame = ctk.CTkFrame(self, fg_color="transparent")
+        self.estado_frame = ctk.CTkFrame(self, fg_color="transparent")
+        self.estado_frame.grid(row=7, column=0, sticky="ew")
+        self.estado_frame.grid_columnconfigure(0, weight=1)
+        self.estado_frame.grid_rowconfigure(0, weight=1)
+        self.estado_frame.configure(height=56)
+        self.estado_frame.grid_propagate(False)
+        self.centro = ctk.CTkFrame(self, fg_color="transparent")
+        self.centro.grid(row=4, column=0, sticky="nsew", pady=0)
+        self.centro.grid_columnconfigure(0, weight=1)
+        self.centro.grid_rowconfigure(0, weight=1)
+        self.auxiliar = ctk.CTkScrollableFrame(self.centro, width=300, corner_radius=8)
+        app.button(self.auxiliar, "Cerrar panel auxiliar", self.cerrar_auxiliar, registrar=False).grid(
+            row=0, column=0, sticky="ew", padx=6, pady=4)
+        self.auxiliar.grid_columnconfigure(0, weight=1)
 
-        barra = ctk.CTkFrame(self, fg_color="transparent")
-        barra.grid(row=0, column=0, sticky="ew", pady=4)
+        barra = FilaAdaptable(self)
+        barra.grid(row=0, column=0, sticky="ew", pady=0)
 
-        app.button(barra, "Cargar PDF", self.cargar).pack(
-            side="left", padx=4
-        )
+        barra.agregar(app.button(barra, "Cargar PDF", self.cargar))
         self.boton_procesar = app.button(barra, "Procesar", self.procesar, variante="principal")
-        self.boton_procesar.pack(side="left", padx=4)
-        app.button(barra, "Actualizar", self.actualizar).pack(
-            side="left", padx=4
-        )
+        barra.agregar(self.boton_procesar)
+        barra.agregar(app.button(barra, "Actualizar", self.actualizar))
 
         self.boton_documentos = app.button(
             barra, "Ver biblioteca", self.alternar_documentos
         )
-        self.boton_documentos.pack(side="left", padx=4)
+        barra.agregar(self.boton_documentos)
 
         self.automatico = ctk.CTkCheckBox(
-            barra, text="Procesar al descargar"
+            self.acciones_frame, text="Procesar al descargar"
         )
         self.automatico.select()
-        self.automatico.pack(side="left", padx=10)
+        self.automatico.pack(side="right", padx=4)
 
         app.inputs.append(self.automatico)
 
-        app.button(barra, "Volver al origen", self.volver_origen).pack(side="left", padx=4)
-        app.button(barra, "Ver estimación", self.ver_estimacion).pack(side="left", padx=4)
+        barra.agregar(app.button(barra, "Volver al origen", self.volver_origen))
+        barra.agregar(app.button(barra, "Ver estimación", self.ver_estimacion))
 
-        resumen_frame = ctk.CTkFrame(self, fg_color="transparent")
-        resumen_frame.grid(row=1, column=0, sticky="ew", padx=5, pady=4)
-        self.resumen = ctk.CTkLabel(
+        self.contexto_frame = resumen_frame = ctk.CTkFrame(self.estado_frame, fg_color="transparent")
+        resumen_frame.grid(row=0, column=0, sticky="nsew")
+        self.resumen = TextoAviso(
             resumen_frame,
             text="Cargue un PDF y pulse Procesar, o consulte sus resultados guardados.",
-            anchor="w", justify="left", wraplength=900,
+            anchor="w", justify="left", wraplength=900, height=56,
         )
-        self.resumen.pack(fill="x")
-        self.progreso_texto = ctk.CTkLabel(
-            resumen_frame, text="", anchor="w", justify="left", wraplength=1100,
+        self.resumen.pack(fill="both", expand=True)
+        self.progreso_texto = TextoAviso(
+            resumen_frame, text="", height=56, anchor="w", justify="left",
             text_color=SECUNDARIO,
         )
-        self.progreso_texto.pack(fill="x", pady=(2, 0))
+        self.progreso_texto.pack_forget()
         self.progreso_barra = ctk.CTkProgressBar(resumen_frame, mode="determinate")
         self.progreso_barra.set(0)
         self.progreso_barra.pack_forget()
         self._operacion_progreso = None
 
-        self.documentos_frame = ctk.CTkFrame(self)
+        self.documentos_frame = SeccionAuxiliar(self.auxiliar, self._sincronizar_auxiliar)
         self.documentos_frame.grid(row=2, column=0, sticky="ew", pady=4)
         self.documentos_frame.grid_columnconfigure(0, weight=1)
 
@@ -143,14 +155,14 @@ class ProcesamientoPanel(ctk.CTkScrollableFrame):
         cabecera_biblioteca.grid(row=0, column=0, sticky="ew", padx=6, pady=(6, 0))
         ctk.CTkLabel(
             cabecera_biblioteca,
-            text="Biblioteca de documentos procesados",
+            text="Biblioteca de documentos procesados", wraplength=260,
             font=ctk.CTkFont(weight="bold"),
-        ).pack(side="left")
+        ).pack(fill="x")
         self.boton_pdf_documento = app.button(
             cabecera_biblioteca, "Abrir PDF del documento",
             self.abrir_pdf_documento, registrar=False,
         )
-        self.boton_pdf_documento.pack(side="right", padx=4)
+        self.boton_pdf_documento.pack(anchor="w", padx=4)
         self.boton_pdf_documento.configure(state="disabled")
 
         self.referencia = EntradaTematica(
@@ -175,27 +187,27 @@ class ProcesamientoPanel(ctk.CTkScrollableFrame):
         )
         frame.grid(row=2, column=0, sticky="ew", padx=6, pady=4)
         self.tabla.bind("<<TreeviewSelect>>", self.seleccionar)
-        acciones_documento = ctk.CTkFrame(self.documentos_frame, fg_color="transparent")
+        acciones_documento = FilaAdaptable(self.documentos_frame)
         acciones_documento.grid(row=3, column=0, sticky="ew", padx=6, pady=4)
         self.boton_ver_resultados = app.button(
             acciones_documento, "Ver resultados guardados", self.ver_resultados,
             registrar=False,
         )
-        self.boton_ver_resultados.pack(side="left", padx=4)
+        acciones_documento.agregar(self.boton_ver_resultados)
         self.boton_reprocesar = app.button(
             acciones_documento, "Reprocesar PDF", self.reprocesar,
             registrar=False,
         )
-        self.boton_reprocesar.pack(side="left", padx=4)
+        acciones_documento.agregar(self.boton_reprocesar)
         ctk.CTkLabel(
             self.documentos_frame,
             text=("Ver resultados consulta lo guardado. Reprocesar vuelve a leer "
                   "el PDF y puede tardar si requiere OCR."),
-            anchor="w", justify="left", wraplength=1000, text_color=SECUNDARIO,
+            anchor="w", justify="left", wraplength=260, text_color=SECUNDARIO,
         ).grid(row=4, column=0, sticky="ew", padx=6, pady=2)
         self.biblioteca_estado = ctk.CTkLabel(
             self.documentos_frame, text="", anchor="w", justify="left",
-            wraplength=1100, text_color=SECUNDARIO,
+            wraplength=260, text_color=SECUNDARIO,
         )
         self.biblioteca_estado.grid(row=5, column=0, sticky="ew", padx=6, pady=(0, 6))
         self.documentos_frame.grid_remove()
@@ -204,121 +216,56 @@ class ProcesamientoPanel(ctk.CTkScrollableFrame):
             self, fg_color="transparent"
         )
         bloque_filtros.grid(
-            row=3, column=0, sticky="ew", pady=6
+            row=3, column=0, sticky="ew", pady=0
         )
 
-        filtros = ctk.CTkFrame(
-            bloque_filtros, fg_color="transparent"
-        )
-        filtros.pack(fill="x", pady=3)
-
-        self.vista = MenuTematico(
-            filtros,
-            values=["Hallazgos sin incorporar", "Datos guardados"],
-            width=215, fg_color=SUPERFICIE, button_color=SUPERFICIE,
-            text_color=TEXTO, button_hover_color=SELECCION,
-            command=lambda _: self.actualizar_resultados(),
-        )
-        self.vista.pack(side="left", padx=4)
-
-        self.ambito = MenuTematico(
-            filtros,
-            values=["Documento seleccionado", "Todos los documentos"],
-            width=200, fg_color=SUPERFICIE, button_color=SUPERFICIE,
-            text_color=TEXTO, button_hover_color=SELECCION,
-            command=lambda _: self.actualizar_resultados(),
-        )
-        self.ambito.pack(side="left", padx=4)
+        filtros = ctk.CTkFrame(bloque_filtros, fg_color="transparent")
+        filtros.pack(fill="x")
+        filtros.grid_columnconfigure(2, weight=1, minsize=96)
+        self.vista = MenuTematico(filtros, values=["Hallazgos sin incorporar", "Datos guardados"],
+                                  width=185, command=lambda _: self.actualizar_resultados())
+        self.vista.grid(row=0, column=0, padx=2)
+        self.ambito = MenuTematico(filtros, values=["Documento seleccionado", "Todos los documentos"],
+                                   width=195, command=lambda _: self.actualizar_resultados())
         self.ambito.set("Todos los documentos")
-
-        ctk.CTkLabel(filtros, text="Descripción:", anchor="w").pack(side="left", padx=4)
-        self.busqueda = EntradaTematica(
-            filtros,
-            width=180,
-            placeholder_text="Ejemplo: tubería",
-        )
-        self.busqueda.pack(
-            side="left", padx=4, fill="x", expand=True
-        )
-
-        app.button(
-            filtros, "Buscar", self.actualizar_resultados
-        ).pack(side="left", padx=4)
-        app.button(
-            filtros, "Limpiar", self.limpiar_busqueda
-        ).pack(side="left", padx=4)
-
-        contexto = ctk.CTkFrame(
-            bloque_filtros, fg_color="transparent"
-        )
-        contexto.pack(fill="x", pady=3)
-        contexto.grid_columnconfigure(0, weight=1)
-        contexto.grid_columnconfigure(2, weight=1)
-
-        ctk.CTkLabel(
-            contexto,
-            text="Obra",
-            text_color=TEXTO,
-            anchor="w",
-        ).grid(row=0, column=0, sticky="w", padx=4)
-
-        self.filtro_obra = EntradaTematica(
-            contexto,
-            width=240,
-            placeholder_text="Todas las obras",
-        )
-        self.filtro_obra.grid(
-            row=1, column=0, sticky="ew", padx=4,
-        )
-
-        ctk.CTkLabel(
-            contexto,
-            text="Año",
-            text_color=TEXTO,
-            anchor="w",
-        ).grid(row=0, column=1, sticky="w", padx=4)
-
-        self.filtro_anio = EntradaTematica(
-            contexto,
-            width=100,
-            placeholder_text="AAAA",
-        )
-        self.filtro_anio.grid(
-            row=1, column=1, sticky="ew", padx=4,
-        )
-
-        ctk.CTkLabel(
-            contexto,
-            text="Lugar",
-            text_color=TEXTO,
-            anchor="w",
-        ).grid(row=0, column=2, sticky="w", padx=4)
-
-        self.filtro_lugar = EntradaTematica(
-            contexto,
-            width=220,
-            placeholder_text="Todos los lugares",
-        )
-        self.filtro_lugar.grid(
-            row=1, column=2, sticky="ew", padx=4,
-        )
-
-
-        tecnicos = ctk.CTkFrame(bloque_filtros, fg_color="transparent")
-        tecnicos.pack(fill="x", pady=3)
-        tecnicos.grid_columnconfigure(1, weight=1)
-        tecnicos.grid_columnconfigure(3, weight=1)
-        ctk.CTkLabel(tecnicos, text="Diámetro:", anchor="w").grid(row=0, column=0, padx=4)
-        self.filtro_diametro = EntradaTematica(tecnicos, width=140, placeholder_text='Ej.: 2" o 50 mm')
-        self.filtro_diametro.grid(row=0, column=1, sticky="ew", padx=4)
-        ctk.CTkLabel(tecnicos, text="Material:", anchor="w").grid(row=0, column=2, padx=4)
-        self.filtro_material = EntradaTematica(tecnicos, width=140, placeholder_text="Ej.: PVC")
-        self.filtro_material.grid(row=0, column=3, sticky="ew", padx=4)
-        ctk.CTkLabel(tecnicos, text="Unidad:", anchor="w").grid(row=0, column=4, padx=4)
-        self.filtro_unidad = EntradaTematica(tecnicos, width=85, placeholder_text="Ej.: M")
-        self.filtro_unidad.grid(row=0, column=5, padx=4)
-        ctk.CTkLabel(tecnicos, text="Solo texto; sin equivalencias.", text_color=SECUNDARIO).grid(
-            row=0, column=6, padx=4)
+        self.ambito.grid(row=0, column=1, padx=2)
+        self.busqueda = EntradaTematica(filtros, width=96, placeholder_text="Descripci\u00f3n de la partida")
+        self.busqueda.grid(row=0, column=2, sticky="ew", padx=2)
+        self.boton_buscar = app.button(filtros, "Buscar", self.actualizar_resultados)
+        self.boton_buscar.configure(width=72)
+        self.boton_buscar.grid(row=0, column=3, padx=2)
+        self.boton_limpiar = app.button(filtros, "Limpiar", self.limpiar_busqueda)
+        self.boton_limpiar.configure(width=72)
+        self.boton_limpiar.grid(row=0, column=4, padx=2)
+        self.boton_avanzados = app.button(filtros, "Avanzados (0)", self.alternar_avanzados, registrar=False)
+        accesible_por_teclado(self.boton_avanzados)
+        self.boton_avanzados.configure(width=148)
+        self.boton_avanzados.grid(row=0, column=5, padx=2)
+        self.filtros_avanzados = SeccionAuxiliar(self.auxiliar, self._sincronizar_auxiliar)
+        self.filtros_avanzados.grid(row=1, column=0, sticky="ew", pady=4)
+        self.filtros_avanzados.grid_columnconfigure(0, weight=1)
+        self._variables_avanzadas = []
+        for numero, (atributo, etiqueta, ejemplo) in enumerate((
+            ("filtro_obra", "Obra", "Todas las obras"),
+            ("filtro_anio", "A\u00f1o", "AAAA"),
+            ("filtro_lugar", "Lugar", "Todos los lugares"),
+            ("filtro_diametro", "Di\u00e1metro", 'Ej.: 2" o 50 mm'),
+            ("filtro_material", "Material", "Ej.: PVC"),
+            ("filtro_unidad", "Unidad", "Ej.: M"),
+        )):
+            ctk.CTkLabel(self.filtros_avanzados, text=etiqueta, height=20, anchor="w").grid(
+                row=numero * 2, column=0, sticky="ew", padx=6)
+            variable = ctk.StringVar()
+            entrada = EntradaTematica(self.filtros_avanzados, width=200, placeholder_text=ejemplo,
+                                       textvariable=variable)
+            entrada.grid(row=numero * 2 + 1, column=0, sticky="ew", padx=6, pady=(0, 5))
+            setattr(self, atributo, entrada)
+            self._variables_avanzadas.append(variable)
+        ctk.CTkLabel(self.filtros_avanzados, text="Solo texto; sin equivalencias.",
+                     text_color=SECUNDARIO, wraplength=260).grid(row=12, column=0, sticky="ew", padx=6)
+        for variable in self._variables_avanzadas:
+            variable.trace_add("write", self._resumir_avanzados)
+        self.filtros_avanzados.grid_remove()
 
         for entrada in (
             self.busqueda,
@@ -347,7 +294,7 @@ class ProcesamientoPanel(ctk.CTkScrollableFrame):
         ])
 
         frame, self.resultados = table(
-            self,
+            self.centro,
             [
                 ("elegir", "Elegir", 70),
                 ("descripcion", "Descripción", 380),
@@ -364,7 +311,8 @@ class ProcesamientoPanel(ctk.CTkScrollableFrame):
             ],
             height=8,
         )
-        frame.grid(row=4, column=0, sticky="nsew", pady=4)
+        frame.grid(row=0, column=0, sticky="nsew")
+        self.resultados.grid_configure(pady=0)
         self.estado_vacio = ctk.CTkLabel(
             frame, text="", wraplength=600, fg_color=PANEL,
             text_color=SECUNDARIO,
@@ -379,8 +327,8 @@ class ProcesamientoPanel(ctk.CTkScrollableFrame):
         self.resultados.bind("<Button-1>", self.alternar_marca)
         self.resultados.bind("<<TreeviewSelect>>", self.resumir_resultado)
 
-        pie = ctk.CTkFrame(self, fg_color="transparent")
-        pie.grid(row=5, column=0, sticky="ew", pady=5)
+        pie = self.acciones_frame
+        pie.grid(row=5, column=0, sticky="ew", pady=0)
 
         self.acciones_hallazgos = ctk.CTkFrame(pie, fg_color="transparent")
         self.boton_guardar = app.button(
@@ -408,8 +356,8 @@ class ProcesamientoPanel(ctk.CTkScrollableFrame):
         )
         self.boton_cotejar.pack(side="right", padx=4)
 
-        barra_comparacion = ctk.CTkFrame(self, fg_color="transparent")
-        barra_comparacion.grid(row=6, column=0, sticky="ew", pady=4)
+        barra_comparacion = self.comparacion_frame
+        barra_comparacion.grid(row=6, column=0, sticky="ew", pady=0)
         self.boton_agregar_comparacion = app.button(
             barra_comparacion, "Añadir a comparación", self.agregar_comparacion, registrar=False,
         )
@@ -425,24 +373,42 @@ class ProcesamientoPanel(ctk.CTkScrollableFrame):
         )
         self.boton_vaciar_comparacion.pack(side="left", padx=4)
 
-        self.contador = ctk.CTkLabel(
-            self, text="", anchor="w", text_color=TEXTO
+        self.contador = TextoAviso(
+            self.estado_frame, text="", height=56, text_color=TEXTO
         )
-        self.contador.grid(
-            row=7, column=0, sticky="ew", padx=5, pady=3
-        )
+        self.contador.grid(row=0, column=0, sticky="nsew")
 
-        self.ayuda_acciones = ctk.CTkLabel(
-            self, text="", text_color=SECUNDARIO, anchor="w",
-            justify="left", wraplength=1000,
+        self.ayuda_acciones = TextoAviso(
+            self.estado_frame, text="", text_color=SECUNDARIO, anchor="w",
+            justify="left", wraplength=1000, height=56,
         )
-        self.ayuda_acciones.grid(row=8, column=0, sticky="ew", padx=5)
+        self.ayuda_acciones.grid(row=0, column=0, sticky="nsew")
+        self.selector_mensajes = ctk.CTkSegmentedButton(
+            barra_comparacion, values=["Resultados", "Contexto", "Avisos"],
+            height=32, command=self.mostrar_mensaje)
+        self.selector_mensajes.pack(side="right", padx=4)
+        self.boton_ampliar_avisos = app.button(
+            barra_comparacion, "Ampliar", self.alternar_altura_avisos, registrar=False)
+        self.boton_ampliar_avisos.configure(width=78, height=32)
+        self.boton_ampliar_avisos.pack(side="right", padx=2)
+        self._vistas_mensajes = {"Resultados": self.contador, "Contexto": self.contexto_frame,
+                                 "Avisos": self.ayuda_acciones}
+        self._ultimo_aviso_tecnico = ""
+        self.ayuda_acciones.al_actualizar = self._actualizar_avisos
+        self.resumen.al_actualizar = self._restaurar_contexto
+        self._contexto_es_progreso = False
+        self.mostrar_mensaje("Contexto")
+        for grupo in (barra, self.acciones_hallazgos, pie, barra_comparacion):
+            for control in grupo.winfo_children():
+                if isinstance(control, ctk.CTkButton):
+                    control.configure(height=32)
+        barra.distribuir()
 
-        self.detalle_frame = ctk.CTkFrame(
-            self, fg_color=PANEL, border_color=BORDE, border_width=1,
+        self.detalle_frame = SeccionAuxiliar(
+            self.auxiliar, self._sincronizar_auxiliar, fg_color=PANEL, border_color=BORDE, border_width=1,
         )
         self.detalle_frame.grid(
-            row=9, column=0, sticky="ew", padx=4, pady=(6, 4),
+            row=3, column=0, sticky="ew", padx=4, pady=(6, 4),
         )
         self.detalle_frame.grid_columnconfigure(0, weight=1)
 
@@ -451,7 +417,7 @@ class ProcesamientoPanel(ctk.CTkScrollableFrame):
             text="Detalle y evidencia de la partida",
             text_color=TEXTO,
             anchor="w",
-            font=ctk.CTkFont(weight="bold"),
+            font=ctk.CTkFont(weight="bold"), wraplength=250,
         ).grid(row=0, column=0, sticky="ew", padx=12, pady=(8, 4))
 
         self.boton_abrir_pdf = app.button(
@@ -461,7 +427,7 @@ class ProcesamientoPanel(ctk.CTkScrollableFrame):
             registrar=False,
         )
         self.boton_abrir_pdf.grid(
-            row=0, column=1, padx=12, pady=(8, 4),
+            row=1, column=0, padx=12, pady=(0, 4),
         )
 
         self.detalle_texto = ctk.CTkTextbox(
@@ -472,13 +438,67 @@ class ProcesamientoPanel(ctk.CTkScrollableFrame):
             text_color=TEXTO,
         )
         self.detalle_texto.grid(
-            row=1, column=0, columnspan=2,
+            row=2, column=0,
             sticky="ew", padx=8, pady=(0, 8),
         )
         self.detalle_texto.configure(state="disabled")
         self.detalle_frame.grid_remove()
 
         self.actualizar()
+
+    def mostrar_mensaje(self, nombre):
+        self._vistas_mensajes[nombre].lift()
+        self.selector_mensajes.set(nombre)
+        self.mensaje_visible = nombre
+
+    def _actualizar_avisos(self, texto):
+        nuevo = texto.strip() and texto != self._ultimo_aviso_tecnico
+        self._ultimo_aviso_tecnico = texto
+        if nuevo:
+            self.mostrar_mensaje("Avisos")
+
+    def _restaurar_contexto(self, _texto):
+        if self._contexto_es_progreso and not self.app.busy:
+            self.progreso_texto.pack_forget()
+            self.progreso_barra.stop()
+            self.progreso_barra.pack_forget()
+            self.resumen.pack(fill="both", expand=True)
+            self._contexto_es_progreso = False
+
+    def alternar_altura_avisos(self):
+        ampliado = self.estado_frame.cget("height") > 56
+        self.estado_frame.configure(height=56 if ampliado else 120)
+        self.boton_ampliar_avisos.configure(text="Ampliar" if ampliado else "Reducir")
+
+    def _sincronizar_auxiliar(self):
+        secciones = [getattr(self, nombre, None) for nombre in
+                     ("documentos_frame", "filtros_avanzados", "detalle_frame")]
+        if any(seccion is not None and seccion.winfo_manager() == "grid" for seccion in secciones):
+            self.auxiliar.grid(row=0, column=1, sticky="nsew", padx=(8, 0))
+        else:
+            self.auxiliar.grid_forget()
+
+    def _resumir_avanzados(self, *_):
+        cantidad = sum(bool(entrada.get().strip()) for entrada in (
+            self.filtro_obra, self.filtro_anio, self.filtro_lugar,
+            self.filtro_diametro, self.filtro_material, self.filtro_unidad))
+        texto = f"Avanzados ({cantidad} activos)" if cantidad else "Avanzados (0)"
+        self.boton_avanzados.configure(text=texto)
+        return cantidad
+
+    def alternar_avanzados(self):
+        if self.filtros_avanzados.winfo_manager() == "grid":
+            self.filtros_avanzados.grid_remove()
+            Frame.focus_set(self.boton_avanzados)
+        else:
+            self.filtros_avanzados.grid()
+        self._resumir_avanzados()
+
+    def cerrar_auxiliar(self):
+        for seccion in (self.documentos_frame, self.filtros_avanzados, self.detalle_frame):
+            seccion.grid_remove()
+        self.boton_documentos.configure(text="Ver biblioteca")
+        self._resumir_avanzados()
 
     def volver_origen(self):
         if self.app.busy:
@@ -627,7 +647,10 @@ class ProcesamientoPanel(ctk.CTkScrollableFrame):
         self.app.open_path(Path(ruta))
 
     def mensaje(self, texto):
+        """Las validaciones, errores y confirmaciones deben verse al producirse."""
         self.contador.configure(text=texto)
+        if hasattr(self, "selector_mensajes"):
+            self.mostrar_mensaje("Resultados")
 
     def actualizar(self):
         conservar = (
@@ -685,7 +708,10 @@ class ProcesamientoPanel(ctk.CTkScrollableFrame):
                 if nombre == "progreso_texto":
                     widget.configure(text="")
                 else:
+                    widget.stop()
                     widget.pack_forget()
+        if hasattr(self, "selector_mensajes"):
+            self._restaurar_contexto("")
 
     def ejecutar_procesamiento(self, etiqueta, trabajo, *, lote=False):
         if self.app.busy:
@@ -727,13 +753,27 @@ class ProcesamientoPanel(ctk.CTkScrollableFrame):
             self.after(80, self.revisar_progreso, token)
 
     def mostrar_progreso(self):
+        if hasattr(self, "selector_mensajes"):
+            self.resumen.pack_forget()
+            self._contexto_es_progreso = True
+            self.mostrar_mensaje("Contexto")
+            # Pack reserva primero la franja inferior; el texto usa el espacio restante.
+            self.progreso_barra.pack(side="bottom", fill="x", padx=2, pady=(2, 3))
+            self.progreso_texto.pack(side="top", fill="both", expand=True)
+        else:
+            self.progreso_barra.pack(side="bottom", fill="x", pady=(2, 3))
+            self.progreso_texto.pack(fill="x", pady=(2, 0))
         estado = self._estado_progreso
         self.progreso_texto.configure(text=estado.texto)
+        self.progreso_barra.stop()
         if estado.fraccion is None:
-            self.progreso_barra.pack_forget()
+            # Sin total fiable no se inventa un porcentaje ni se oculta el indicador.
+            self.progreso_barra.configure(mode="indeterminate")
+            if not getattr(estado, "terminado", False):
+                self.progreso_barra.start()
         else:
+            self.progreso_barra.configure(mode="determinate")
             self.progreso_barra.set(estado.fraccion)
-            self.progreso_barra.pack(fill="x", pady=(2, 4))
 
     def procesar(self, *, reprocesar=False):
         if self.app.busy:
@@ -1028,8 +1068,8 @@ class ProcesamientoPanel(ctk.CTkScrollableFrame):
             if self.consulta.guardadas
             else f"Seleccionados: {len(self.consulta.marcados)}"
         )
-        self.mensaje(
-            f"Resultados: {len(self.consulta.filas)} · {estado}"
+        self.contador.configure(
+            text=f"Resultados: {len(self.consulta.filas)} · {estado}"
         )
 
     def alternar_marca(self, evento):
