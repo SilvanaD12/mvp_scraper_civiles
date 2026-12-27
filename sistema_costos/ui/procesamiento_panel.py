@@ -393,7 +393,8 @@ class ProcesamientoPanel(ctk.CTkFrame):
         self.boton_ampliar_avisos.pack(side="right", padx=2)
         self._vistas_mensajes = {"Resultados": self.contador, "Contexto": self.contexto_frame,
                                  "Avisos": self.ayuda_acciones}
-        self.ayuda_acciones.al_actualizar = lambda texto: self.mostrar_mensaje("Avisos" if texto.strip() else "Contexto")
+        self._ultimo_aviso_tecnico = ""
+        self.ayuda_acciones.al_actualizar = self._actualizar_avisos
         self.resumen.al_actualizar = self._restaurar_contexto
         self._contexto_es_progreso = False
         self.mostrar_mensaje("Contexto")
@@ -450,9 +451,16 @@ class ProcesamientoPanel(ctk.CTkFrame):
         self.selector_mensajes.set(nombre)
         self.mensaje_visible = nombre
 
+    def _actualizar_avisos(self, texto):
+        nuevo = texto.strip() and texto != self._ultimo_aviso_tecnico
+        self._ultimo_aviso_tecnico = texto
+        if nuevo:
+            self.mostrar_mensaje("Avisos")
+
     def _restaurar_contexto(self, _texto):
         if self._contexto_es_progreso and not self.app.busy:
             self.progreso_texto.pack_forget()
+            self.progreso_barra.stop()
             self.progreso_barra.pack_forget()
             self.resumen.pack(fill="both", expand=True)
             self._contexto_es_progreso = False
@@ -639,7 +647,10 @@ class ProcesamientoPanel(ctk.CTkFrame):
         self.app.open_path(Path(ruta))
 
     def mensaje(self, texto):
+        """Las validaciones, errores y confirmaciones deben verse al producirse."""
         self.contador.configure(text=texto)
+        if hasattr(self, "selector_mensajes"):
+            self.mostrar_mensaje("Resultados")
 
     def actualizar(self):
         conservar = (
@@ -697,7 +708,10 @@ class ProcesamientoPanel(ctk.CTkFrame):
                 if nombre == "progreso_texto":
                     widget.configure(text="")
                 else:
+                    widget.stop()
                     widget.pack_forget()
+        if hasattr(self, "selector_mensajes"):
+            self._restaurar_contexto("")
 
     def ejecutar_procesamiento(self, etiqueta, trabajo, *, lote=False):
         if self.app.busy:
@@ -743,16 +757,23 @@ class ProcesamientoPanel(ctk.CTkFrame):
             self.resumen.pack_forget()
             self._contexto_es_progreso = True
             self.mostrar_mensaje("Contexto")
-            self.progreso_texto.pack(fill="both", expand=True)
+            # Pack reserva primero la franja inferior; el texto usa el espacio restante.
+            self.progreso_barra.pack(side="bottom", fill="x", padx=2, pady=(2, 3))
+            self.progreso_texto.pack(side="top", fill="both", expand=True)
         else:
+            self.progreso_barra.pack(side="bottom", fill="x", pady=(2, 3))
             self.progreso_texto.pack(fill="x", pady=(2, 0))
         estado = self._estado_progreso
         self.progreso_texto.configure(text=estado.texto)
+        self.progreso_barra.stop()
         if estado.fraccion is None:
-            self.progreso_barra.pack_forget()
+            # Sin total fiable no se inventa un porcentaje ni se oculta el indicador.
+            self.progreso_barra.configure(mode="indeterminate")
+            if not getattr(estado, "terminado", False):
+                self.progreso_barra.start()
         else:
+            self.progreso_barra.configure(mode="determinate")
             self.progreso_barra.set(estado.fraccion)
-            self.progreso_barra.pack(fill="x", pady=(2, 4))
 
     def procesar(self, *, reprocesar=False):
         if self.app.busy:
@@ -1047,8 +1068,8 @@ class ProcesamientoPanel(ctk.CTkFrame):
             if self.consulta.guardadas
             else f"Seleccionados: {len(self.consulta.marcados)}"
         )
-        self.mensaje(
-            f"Resultados: {len(self.consulta.filas)} · {estado}"
+        self.contador.configure(
+            text=f"Resultados: {len(self.consulta.filas)} · {estado}"
         )
 
     def alternar_marca(self, evento):
